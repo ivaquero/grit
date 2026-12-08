@@ -99,7 +99,9 @@ func OutputPathFor(in string, cv *config.Convert) (string, error) {
 		return OutputPath(in, cv.Ext)
 	}
 	// 固定输出名只能是文件名：允许子路径会让 guard 与报告都变得含糊。
-	if filepath.Base(cv.Out) != cv.Out {
+	// 同时拒绝两种分隔符——filepath.Base 只看宿主分隔符，在 Windows 上会放过
+	// "sub/x.docx"，在 Linux 上会放过 "sub\\x.docx"，口径必须跨平台一致。
+	if strings.ContainsAny(cv.Out, `/\`) || cv.Out == "." || cv.Out == ".." {
 		return "", fmt.Errorf("conversion %q: out must be a bare filename, got %q", cv.Name, cv.Out)
 	}
 	base := ""

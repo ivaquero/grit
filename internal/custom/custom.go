@@ -37,6 +37,10 @@ type Config struct {
 	Env        Env            `toml:"env,omitempty"`
 
 	Path string `toml:"-"`
+
+	// Exists 表示 Path 指向的文件在 Load 时确实存在。
+	// 让 doctor 等调用方无需再 stat 一次，区分"文件缺失"与"路径未知"。
+	Exists bool `toml:"-"`
 }
 
 // Load 读取 custom.toml。文件不存在时返回空配置，不视为错误。
@@ -46,7 +50,7 @@ func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		c.init()
-		return c, nil
+		return c, nil // Exists 保持 false
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
@@ -56,6 +60,7 @@ func Load(path string) (*Config, error) {
 	}
 	c.init()
 	c.Path = path
+	c.Exists = true
 	return c, nil
 }
 
@@ -93,21 +98,9 @@ func (c *Config) EnvShortcuts(kind string, isWin bool) map[string]string {
 	return nil
 }
 
-// Marshal 把配置序列化成 TOML。
+// Marshal 把配置序列化成 TOML。Path 带 toml:"-" 本就不参与序列化，
+// 无需（也不应）改动接收者——此前清空 c.Path 会让同一实例的后续使用者
+// 误判"配置路径未知"。
 func (c *Config) Marshal() ([]byte, error) {
-	c.Path = ""
-	b, err := toml.Marshal(c)
-	if err != nil {
-		return nil, err
-	}
-	return b, nil
-}
-
-// Save 写回 TOML。
-func (c *Config) Save(path string) error {
-	b, err := c.Marshal()
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o644)
+	return toml.Marshal(c)
 }

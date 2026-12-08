@@ -267,3 +267,27 @@ func TestResolveShellPrecedence(t *testing.T) {
 		t.Fatalf("default shell = %q, want bash", sh.Name())
 	}
 }
+
+// L3: 环境变量名含 shell 元字符时必须在生成代码前拒绝。
+func TestValidEnvKey(t *testing.T) {
+	good := []string{"PATH", "GRIT_SHELL", "_x", "a1_B2"}
+	bad := []string{"", "1ABC", "A=1;echo pwned", "A-B", "A B", "A.B", "A[0]"}
+	for _, k := range good {
+		if !validEnvKey(k) {
+			t.Fatalf("validEnvKey(%q) = false, want true", k)
+		}
+	}
+	for _, k := range bad {
+		if validEnvKey(k) {
+			t.Fatalf("validEnvKey(%q) = true, want false", k)
+		}
+	}
+}
+
+// L2: 值型 flag 漏写值时不得吞掉下一个 flag。
+func TestFlagSetValueDoesNotEatNextFlag(t *testing.T) {
+	f := newFlagSet().Value("shell", "-s").Bool("check")
+	if err := f.parse([]string{"--shell", "--check"}); err == nil {
+		t.Fatal("parser swallowed --check as the value of --shell")
+	}
+}

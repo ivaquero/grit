@@ -278,7 +278,14 @@ func cmdState(args []string) error {
 func runShell(sh shell.Shell, cmdline string) error {
 	var c *exec.Cmd
 	if sh.Name() == "pwsh" {
-		c = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", cmdline)
+		// Windows 自带 Windows PowerShell（powershell），但越来越多环境只装了
+		// PowerShell 7（pwsh），macOS / Linux 更是只有 pwsh。按可用性探测，
+		// 两种都没有时给出可操作的错误，而不是笼统的 "file not found"。
+		exe := firstInPath("pwsh", "powershell")
+		if exe == "" {
+			return fmt.Errorf("neither pwsh nor powershell is in PATH; install PowerShell or choose another shell")
+		}
+		c = exec.Command(exe, "-NoProfile", "-NonInteractive", "-Command", cmdline)
 	} else {
 		c = exec.Command(sh.Interpreter(), "-c", cmdline)
 	}
@@ -286,6 +293,16 @@ func runShell(sh shell.Shell, cmdline string) error {
 	c.Stderr = os.Stderr
 	c.Stdin = os.Stdin
 	return c.Run()
+}
+
+// firstInPath 返回第一个能在 PATH 中找到的可执行文件名，全找不到返回空。
+func firstInPath(names ...string) string {
+	for _, n := range names {
+		if _, err := exec.LookPath(n); err == nil {
+			return n
+		}
+	}
+	return ""
 }
 
 func cmdShell(args []string) error {
@@ -302,12 +319,33 @@ func cmdShell(args []string) error {
 		if len(args) < 3 {
 			return fmt.Errorf("usage: grit shell export <key> <value>")
 		}
+		// key 会直接拼进 `export %s=%s` / `$env:%s =`，只有 value 被引用。
+		// 若不校验，key 里的 ';' 等元字符会在 eval 时变成命令注入。
+		if !validEnvKey(args[1]) {
+			return fmt.Errorf("invalid environment variable name %q", args[1])
+		}
 		fmt.Println(sh.Export(args[1], strings.Join(args[2:], " ")))
 		return nil
 	case "proxy":
 		return printProxy(sh, args[1:])
 	}
 	return fmt.Errorf("unknown shell subcommand %q", args[0])
+}
+
+// validEnvKey 判断是否是 POSIX/Windows 通用的环境变量名：字母或下划线开头，
+// 后续仅字母、数字、下划线。这是两种 shell 都能安全用作变量名的交集。
+func validEnvKey(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i, r := range k {
+		ok := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
+			(i > 0 && r >= '0' && r <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // printProxy 输出代理环境变量。无参数表示清除，单字母表示查 custom.toml 的端口别名。
@@ -333,6 +371,12 @@ func printProxy(sh shell.Shell, args []string) error {
 			return fmt.Errorf("no proxy port aliased to %q", port)
 		}
 		port = strconv.Itoa(n)
+	}
+	// 端口必须是 1-65535：配置里写错或直接传字符串时及早失败，
+	// 避免生成 http://127.0.0.1:-1 这类无效代理 URL。
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("invalid proxy port %q (want 1-65535)", port)
 	}
 	fmt.Fprintf(os.Stderr, "using proxies with port %s\n", port)
 
@@ -409,7 +453,9 @@ func cmdList(args []string) error {
 		}
 	case "keys":
 		// 与补全共用一套平台过滤，避免两处规则漂移。
-		keys, err := complete.Candidates("keys", cfg, &custom.Config{})
+		// keys 上下文只用 cfg，不读 custom.toml；显式传 nil 表达这一依赖，
+		// 避免伪造空配置掩盖将来的 plumbing 错误。
+		keys, err := complete.Candidates("keys", cfg, nil)
 		if err != nil {
 			return err
 		}
@@ -647,6 +693,9 @@ func cmdConv(args []string) error {
 	if len(args) > 1 {
 		file = args[1]
 	}
+	if len(args) > 2 {
+		return fmt.Errorf("unexpected argument %q (usage: grit conv <name> [file])", args[2])
+	}
 
 	cfg, err := loadConfig()
 	if err != nil {
@@ -674,15 +723,29 @@ func cmdComplete(args []string) error {
 	if len(args) < 1 {
 		return fmt.Errorf("usage: grit complete <%s>", strings.Join(complete.Contexts(), "|"))
 	}
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
+	context := args[0]
+
+	// 每次 TAB 都调用本命令，按需加载：静态上下文连配置都不解析，
+	// 只用内嵌配置的上下文跳过 custom.toml 的磁盘读取，
+	// 只有 ports / julia-envs 才走完整的 resolveContext。
+	var cfg *config.Config
+	var cu *custom.Config
+	if complete.NeedsConfig(context) {
+		loaded, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		cfg = loaded
 	}
-	ctx, err := resolveContext("")
-	if err != nil {
-		return err
+	if complete.NeedsCustom(context) {
+		ctx, err := resolveContext("")
+		if err != nil {
+			return err
+		}
+		cu = ctx.cu
 	}
-	vals, err := complete.Candidates(args[0], cfg, ctx.cu, args[1:]...)
+
+	vals, err := complete.Candidates(context, cfg, cu, args[1:]...)
 	if err != nil {
 		return err
 	}
@@ -790,8 +853,10 @@ func renderTemplate(sh shell.Shell, tmpl string, args []string) (string, error) 
 		}
 		return strings.ReplaceAll(cmdline, "{0}", strings.Join(quoted, " ")), nil
 	}
-	// 无参数时把占位符连同前导空格一起去掉，让模板退化成无参调用。
-	return strings.ReplaceAll(cmdline, " {0}", ""), nil
+	// 无参数时移除 {0}：先去掉带前导空格的形式（模板通常是 "cmd ... {0}"），
+	// 再清掉残留的无空格占位符，避免把字面量 "{0}" 留在命令里。
+	cmdline = strings.ReplaceAll(cmdline, " {0}", "")
+	return strings.ReplaceAll(cmdline, "{0}", ""), nil
 }
 
 // runJulia 管理 Julia 环境（L3）与包操作（L2）。

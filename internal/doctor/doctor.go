@@ -12,7 +12,6 @@ package doctor
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"os/exec"
 	"path"
 	"runtime"
@@ -90,7 +89,7 @@ func checkCustom(cu *custom.Config, root string) Entry {
 		e.Detail = "user config directory is unknown"
 		return e
 	}
-	if _, err := os.Stat(cu.Path); err != nil {
+	if !cu.Exists {
 		e.Level = Warn
 		e.Detail = "not found; built-in defaults are in use (" + cu.Path + ")"
 		return e

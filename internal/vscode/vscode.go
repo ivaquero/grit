@@ -8,10 +8,10 @@ package vscode
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/ivaquero/grit/internal/ospath"
 )
@@ -37,7 +37,6 @@ type Options struct {
 	DataDir string // 显式指定数据目录，空则按平台推断
 	All     bool   // 同时清理 workspaceStorage
 	DryRun  bool   // 只报告，不删除
-	Out     io.Writer
 }
 
 // Entry 是单个被清理的路径。
@@ -105,13 +104,15 @@ func Clean(opt Options) ([]Entry, error) {
 		if t.all && !opt.All {
 			continue
 		}
-		matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(t.glob)))
+		// 不用 filepath.Glob 拼整条路径：dir 若含 '[' '*' '?' 会被当成模式。
+		// 把规则拆成「固定父目录 + 末段文件名模式」，只对末段做 Match，
+		// dir 里的任何字符都按字面处理。
+		matches, err := matchUnder(dir, t.glob)
 		if err != nil {
 			return out, fmt.Errorf("bad pattern %s: %w", t.glob, err)
 		}
 		for _, m := range matches {
-			// Glob 可能返回数据目录本身以外的路径（例如符号链接指向外面），
-			// 删之前再判一次归属。
+			// 符号链接可能指向目录外，删之前再判一次真实归属。
 			if !ospath.Within(dir, m) || filepath.Clean(m) == filepath.Clean(dir) {
 				continue
 			}
@@ -125,21 +126,36 @@ func Clean(opt Options) ([]Entry, error) {
 	return out, nil
 }
 
-// guard 拒绝把根目录或主目录当成数据目录。
-func guard(dir string) error {
-	clean := filepath.Clean(dir)
-	if clean == "." || clean == string(filepath.Separator) {
-		return fmt.Errorf("refusing to clean %s", clean)
+// matchUnder 把 "User/History/-*" 这样的规则按最后一段拆开：
+// 前面是相对 dir 的固定目录，最后一段是文件名通配符。
+// 只对文件名调用 filepath.Match，dir 及固定段不被解释为 glob 模式。
+func matchUnder(dir, glob string) ([]string, error) {
+	parts := strings.Split(filepath.ToSlash(glob), "/")
+	parent := filepath.Join(append([]string{dir}, parts[:len(parts)-1]...)...)
+	pattern := parts[len(parts)-1]
+	entries, err := os.ReadDir(parent)
+	if os.IsNotExist(err) {
+		return nil, nil
 	}
-	if vol := filepath.VolumeName(clean); vol != "" && clean == vol {
-		return fmt.Errorf("refusing to clean drive root %s", clean)
+	if err != nil {
+		return nil, err
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if filepath.Clean(home) == clean {
-			return errors.New("refusing to clean the home directory")
+	var out []string
+	for _, e := range entries {
+		ok, err := filepath.Match(pattern, e.Name())
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, filepath.Join(parent, e.Name()))
 		}
 	}
-	return nil
+	return out, nil
+}
+
+// guard 拒绝把根目录或主目录当成数据目录，与 filemgr 共用同一口径。
+func guard(dir string) error {
+	return ospath.GuardRoot(dir)
 }
 
 // dirSize 累加目录下的字节数；无法读取的条目按 0 计。

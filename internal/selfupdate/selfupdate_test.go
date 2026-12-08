@@ -472,3 +472,33 @@ func TestSwapSurvivesStaleOld(t *testing.T) {
 		t.Fatalf("binary was not replaced: %q", got)
 	}
 }
+
+// M3: 非 http(s) 的资产 URL 必须被拒绝，避免下载器去读本地文件。
+func TestCheckURLRejectsUnsafeSchemes(t *testing.T) {
+	for _, u := range []string{"file:///etc/passwd", "ftp://example.com/x", "data:text/plain,x", ""} {
+		if err := checkURL(u); err == nil {
+			t.Fatalf("checkURL accepted unsafe URL %q", u)
+		}
+	}
+	for _, u := range []string{"https://api.github.com/x", "http://127.0.0.1:8080/x"} {
+		if err := checkURL(u); err != nil {
+			t.Fatalf("checkURL rejected %q: %v", u, err)
+		}
+	}
+}
+
+// L8: 预发布/畸形 tag 不能被当成正式版。
+func TestIsStableTagStrict(t *testing.T) {
+	good := []string{"v1", "v1.2", "v1.2.3", "v0.0.1"}
+	bad := []string{"v1-rc", "v1.2-beta", "v1.2.3-next", "1.2.3", "v", "v1..3", "vnightly", ""}
+	for _, tag := range good {
+		if !isStableTag(tag) {
+			t.Fatalf("isStableTag(%q) = false, want true", tag)
+		}
+	}
+	for _, tag := range bad {
+		if isStableTag(tag) {
+			t.Fatalf("isStableTag(%q) = true, want false", tag)
+		}
+	}
+}

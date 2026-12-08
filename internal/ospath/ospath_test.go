@@ -3,6 +3,7 @@ package ospath
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -74,5 +75,18 @@ func TestWithin(t *testing.T) {
 	}
 	if Within(base, filepath.Join(base, "..", "..", "etc")) {
 		t.Fatal("escape must not count as within")
+	}
+}
+
+// M4: Windows 文件系统大小写不敏感，Within 必须折叠大小写，
+// 否则 C:\Users\Foo\Code 与 c:\users\foo\Code\Cache 会被误判为不相关。
+func TestWithinCaseInsensitiveOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("case-insensitivity is a Windows host concern")
+	}
+	base := `C:\Users\Foo\Code`
+	target := `c:\users\foo\Code\Cache\x`
+	if !Within(base, target) {
+		t.Fatalf("Within(%q, %q) = false, want true", base, target)
 	}
 }

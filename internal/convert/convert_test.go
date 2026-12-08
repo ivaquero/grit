@@ -97,9 +97,13 @@ func TestOutputPathForFixedOutWithoutInput(t *testing.T) {
 }
 
 func TestOutputPathForFixedOutRejectsSubpath(t *testing.T) {
-	cv := &config.Convert{Name: "x", Ext: "docx", Out: filepath.Join("sub", "ref.docx")}
-	if _, err := OutputPathFor("", cv); err == nil {
-		t.Fatal("out with a directory component must be rejected")
+	// 两种分隔符都要拒绝：filepath.Base 只看宿主分隔符，
+	// 在 Windows 上会放过 "sub/ref.docx"，在 Linux 上会放过 "sub\\ref.docx"。
+	for _, out := range []string{filepath.Join("sub", "ref.docx"), "sub/ref.docx", `sub\ref.docx`, "..", "."} {
+		cv := &config.Convert{Name: "x", Ext: "docx", Out: out}
+		if _, err := OutputPathFor("", cv); err == nil {
+			t.Fatalf("out %q with a directory component must be rejected", out)
+		}
 	}
 }
 

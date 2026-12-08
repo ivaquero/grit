@@ -292,3 +292,35 @@ func TestCatalyzeMissingTemplate(t *testing.T) {
 		t.Fatal("expected an error when defaults are unavailable")
 	}
 }
+
+// H1: restore 的源必须落在备份根内，oxides 里的 "../" 不能逃逸到任意文件。
+func TestRestoreRejectsSourceOutsideBackupRoot(t *testing.T) {
+	s := newFileSet(t)
+	// 在备份根之外放一个"敏感"文件，并让 oxide 键指向它。
+	root := filepath.Dir(s.Backup)
+	secret := filepath.Join(root, "secret")
+	writeFile(t, secret, "SHOULD-NOT-BE-READ")
+	s.Oxide["bkcfg"] = "../secret"
+
+	// 源不在备份根内，restore 必须拒绝；目标文件不应被创建/改写。
+	if err := runFile(t, s, Restore, "cfg"); err == nil {
+		t.Fatal("restore accepted a source escaping the backup root")
+	}
+	if _, err := os.Stat(s.Element["cfg"]); !os.IsNotExist(err) {
+		t.Fatal("restore wrote the destination despite an escaping source")
+	}
+}
+
+// H2: src 经符号链接指向 dst 时，不能在 Stat(src) 后 O_TRUNC(dst) 把源清空。
+func TestGuardRejectsSymlinkAliases(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	writeFile(t, real, "keep-me")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := guard(link, real); err == nil {
+		t.Fatal("guard accepted two paths resolving to the same file")
+	}
+}

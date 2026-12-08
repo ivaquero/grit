@@ -126,3 +126,14 @@ func TestMarshalRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip mismatch: %+v", back)
 	}
 }
+
+// L4: Marshal 不应改动接收者——Path/Exists 带 toml:"-"，序列化无需清空它们。
+func TestMarshalKeepsPath(t *testing.T) {
+	c := &Config{Path: "/some/custom.toml", Exists: true, OxideFolder: "bk"}
+	if _, err := c.Marshal(); err != nil {
+		t.Fatal(err)
+	}
+	if c.Path != "/some/custom.toml" || !c.Exists {
+		t.Fatalf("Marshal mutated the receiver: Path=%q Exists=%v", c.Path, c.Exists)
+	}
+}

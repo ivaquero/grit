@@ -198,9 +198,6 @@ func TestOpsMetadata(t *testing.T) {
 	if !Valid(OpAdd) || Valid("nope") {
 		t.Fatal("Valid is wrong")
 	}
-	if !IsEnvOp(OpActivate) || IsEnvOp(OpAdd) {
-		t.Fatal("IsEnvOp is wrong")
-	}
 	if !NeedsPackages(OpAdd) || NeedsPackages(OpUpdate) {
 		t.Fatal("NeedsPackages is wrong")
 	}

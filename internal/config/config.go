@@ -154,6 +154,11 @@ func Load(fsys fs.FS, dir string) (*Config, error) {
 		if err := p.validate(m); err != nil {
 			return nil, err
 		}
+		// 插件名重复会让 cfg.Plugins 后者覆盖前者，但 cfg.Order 保留两份，
+		// 生成结果因此依赖加载顺序。直接拒绝，避免静默的不确定性。
+		if _, dup := cfg.Plugins[p.Name]; dup {
+			return nil, fmt.Errorf("duplicate plugin name %q (%s)", p.Name, m)
+		}
 		cfg.Plugins[p.Name] = &p
 		cfg.Order = append(cfg.Order, p.Name)
 	}
@@ -207,8 +212,30 @@ func (p *Plugin) validate(file string) error {
 	return nil
 }
 
-// validate 拒绝重复的别名与命令名，避免后加载的静默覆盖。
+// validate 拒绝重复的别名、命令名、element 与 convert，避免后加载的静默覆盖。
 func (c *Config) validate() error {
+	// element key 重复会让 doctor.elementMap 与运行期只认最后一个，漏报体检项。
+	elements := map[string]bool{}
+	for _, e := range c.Elements {
+		if e.Key == "" {
+			return fmt.Errorf("registry.toml: element with empty key")
+		}
+		if elements[e.Key] {
+			return fmt.Errorf("duplicate element key %q in registry.toml", e.Key)
+		}
+		elements[e.Key] = true
+	}
+	// 同一 name + in_ext 的 convert 会被 ConvertFor 静默取第一个，
+	// 使后声明的规则（往往是更具体的那个）永不生效。
+	converts := map[string]bool{}
+	for _, cv := range c.Converts {
+		key := cv.Name + "|" + cv.InExt
+		if converts[key] {
+			return fmt.Errorf("duplicate convert %q for in_ext %q", cv.Name, cv.InExt)
+		}
+		converts[key] = true
+	}
+
 	seen := map[string]string{}
 	for _, a := range c.Aliases {
 		if a.Name == "" || a.Cmd == "" {

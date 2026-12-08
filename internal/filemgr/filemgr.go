@@ -108,9 +108,15 @@ func (s Set) do(action Action, key string, opt Options) Result {
 		res.Err = err
 		return res
 	}
-	// 落在备份根里的动作（backup / propagate）先确认 dst 真的还在根内：
-	// oxides 里写歪的 "../" 不能把写入或 RemoveAll 导向备份根之外。
-	if within != "" {
+	// 备份根内的路径必须真的还在根内：oxides 里写歪的 "../" 不能把读写
+	// 导向备份根之外。backup / propagate 受约束的是 dst，restore 受约束的是
+	// src（它从备份根读，dst 是真实配置位置，本就不在根内）。
+	if action == Restore {
+		if err := checkWithin(s.Backup, src); err != nil {
+			res.Err = err
+			return res
+		}
+	} else if within != "" {
 		if err := checkWithin(within, dst); err != nil {
 			res.Err = err
 			return res
@@ -222,8 +228,9 @@ func (s Set) resolve(action Action, key string) (string, string, bool, string, e
 		if err != nil {
 			return "", "", false, "", err
 		}
-		// 目标是真实配置位置，不受备份根约束。
-		return ospath.Join(s.Backup, rel, s.IsWin), dst, false, "", nil
+		// 目标是真实配置位置，不受备份根约束；源仍须落在备份根内，
+		// 由 do() 统一校验，避免 oxides 里的 "../" 逃逸到任意文件。
+		return ospath.Join(s.Backup, rel, s.IsWin), dst, false, s.Backup, nil
 
 	case Catalyze:
 		src, err := need(s.Oxygen, grKey, "oxygen")
@@ -250,50 +257,72 @@ func (s Set) resolve(action Action, key string) (string, string, bool, string, e
 	return "", "", false, "", fmt.Errorf("unknown action %q", action)
 }
 
-// checkWithin 要求 dst 落在 root 之内。oxides 里的 "../" 或写歪的绝对路径
-// 都可能把写入/删除导向备份根之外，这里默认拒绝，只放行根内的目标。
-// 无法判定绝对路径时不在此处报错，交给 guard 的其余兜底。
+// realPath 把路径解析成绝对路径并尽量跟随符号链接，用于归属/等价判定。
+// 目标文件可能尚不存在（写入前的 dst），此时解析最近的存在祖先再拼回剩余段；
+// 这样指向目录外的符号链接仍能显出真实落点。任何无法解析的情况退回绝对路径，
+// 绝不返回空——归属判定宁可保守拒绝，也不能静默放行。
+func realPath(p string) string {
+	abs, err := filepath.Abs(filepath.Clean(p))
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved)
+	}
+	// 从最长存在祖先解析，再补回其余分段。
+	cur := abs
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		resolved, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			parts := append([]string{filepath.Base(cur)}, tail...)
+			return filepath.Clean(filepath.Join(append([]string{resolved}, parts...)...))
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+	}
+	return abs
+}
+
+// checkWithin 要求 dst 落在 root 之内。oxides 里的 "../"、写歪的绝对路径，
+// 以及指向根外的符号链接，都可能把读写导向备份根之外，一律拒绝。
+// 无法判定绝对路径时保守拒绝（fail-closed），不静默放行。
 func checkWithin(root, dst string) error {
 	absRoot, err1 := filepath.Abs(filepath.Clean(root))
 	absDst, err2 := filepath.Abs(filepath.Clean(dst))
 	if err1 != nil || err2 != nil {
-		return nil
+		return fmt.Errorf("cannot resolve paths for containment check: root=%q dst=%q", root, dst)
 	}
-	if !ospath.Within(absRoot, absDst) {
-		return fmt.Errorf("destination %s escapes the backup root %s", absDst, absRoot)
+	if !ospath.Within(realPath(absRoot), realPath(absDst)) {
+		return fmt.Errorf("path %s escapes the backup root %s", absDst, absRoot)
 	}
 	return nil
 }
 
-// guard 拒绝会让 RemoveAll 落到危险位置的组合。
+// guard 拒绝会让读写落到危险位置的组合。
 func guard(src, dst string) error {
 	if src == "" || dst == "" {
 		return errors.New("empty source or destination")
 	}
 	cs, cd := filepath.Clean(src), filepath.Clean(dst)
-	if strings.EqualFold(cs, cd) {
+	// 用真实路径判等价：两个不同的字面路径若经符号链接指向同一文件，
+	// copyFile 会先 Stat(src) 再 O_TRUNC(dst)，把 src 一并清空。
+	if strings.EqualFold(realPath(cs), realPath(cd)) {
 		return fmt.Errorf("source and destination are the same: %s", cs)
 	}
-	if cd == "." || cd == string(filepath.Separator) {
-		return fmt.Errorf("refusing to write to %s", cd)
-	}
-	if vol := filepath.VolumeName(cd); vol != "" && cd == vol {
-		return fmt.Errorf("refusing to write to drive root %s", cd)
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if strings.EqualFold(filepath.Clean(home), cd) {
-			return errors.New("refusing to write to the home directory itself")
-		}
+	if err := ospath.GuardRoot(cd); err != nil {
+		return err
 	}
 	// 目录动作先 RemoveAll(dst) 再 copyDir(src,dst)：dst 是 src 的祖先会连带
 	// 删掉源（自我清空），src 是 dst 的祖先会让 copyDir 自我递归。两种嵌套都拒。
-	// 用绝对路径比较，避免相对/绝对混用让 filepath.Rel 得出错误结论。
-	if absS, e1 := filepath.Abs(cs); e1 == nil {
-		if absD, e2 := filepath.Abs(cd); e2 == nil {
-			if ospath.Within(absD, absS) || ospath.Within(absS, absD) {
-				return fmt.Errorf("source %s and destination %s nest each other", absS, absD)
-			}
-		}
+	// 用真实绝对路径比较，符号链接制造的"假嵌套"同样要拦。
+	absS, absD := realPath(cs), realPath(cd)
+	if ospath.Within(absD, absS) || ospath.Within(absS, absD) {
+		return fmt.Errorf("source %s and destination %s nest each other", absS, absD)
 	}
 	return nil
 }

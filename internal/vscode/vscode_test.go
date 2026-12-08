@@ -119,3 +119,23 @@ func TestResolveDataDirExplicit(t *testing.T) {
 		t.Fatalf("got %q want %q", got, abs)
 	}
 }
+
+// L6: 数据目录路径含 glob 元字符时不得被当成模式，缓存仍应命中并被清理。
+func TestCleanWithGlobMetaCharsInDataDir(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "Code [Preview]")
+	cache := filepath.Join(dir, "Cache", "x")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := Clean(Options{DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Path != cache {
+		t.Fatalf("expected the cache entry under a glob-meta path, got %+v", entries)
+	}
+	if exists(cache) {
+		t.Fatal("cache under glob-meta path should be gone")
+	}
+}

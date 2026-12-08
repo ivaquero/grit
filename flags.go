@@ -98,6 +98,13 @@ func (f *flagSet) parse(args []string) error {
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s needs a value", a)
 			}
+			// 下一个 token 若是另一个 flag，说明本 flag 漏写了值。
+			// 直接吞掉会把 "--shell --check" 误当成 shell="--check"，
+			// 掩盖真正的拼写错误。本项目的值型 flag 都是名字/标签，
+			// 不会出现合法的负数值，故 '-' 开头一律视为缺值。
+			if v := args[i+1]; v == "--" || (len(v) > 1 && v[0] == '-') {
+				return fmt.Errorf("%s needs a value", a)
+			}
 			f.vals[f.tokenName[a]] = args[i+1]
 			i++
 			continue

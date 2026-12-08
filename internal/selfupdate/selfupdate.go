@@ -229,12 +229,31 @@ func fetchRelease(client *http.Client, api, repo, want string) (*release, error)
 	return nil, fmt.Errorf("no stable release found for %s", repo)
 }
 
+// isStableTag 只认 v + 纯数字主版本开头、且不含预发布标记的正式版 tag，
+// 与 GoReleaser 的 v* 发布口径一致。此前只查第二位是数字，会把
+// "v1-rc"、"v1.2-beta" 这类预发布误判为正式版。
 func isStableTag(tag string) bool {
 	if len(tag) < 2 || tag[0] != 'v' {
 		return false
 	}
-	_, err := strconv.Atoi(string(tag[1]))
-	return err == nil
+	if strings.ContainsAny(tag, "-+") {
+		return false
+	}
+	core := strings.TrimPrefix(tag, "v")
+	parts := strings.Split(core, ".")
+	if len(parts) == 0 || len(parts) > 3 {
+		return false
+	}
+	for i, part := range parts {
+		if part == "" {
+			return false
+		}
+		if _, err := strconv.Atoi(part); err != nil {
+			return false
+		}
+		_ = i
+	}
+	return true
 }
 
 // assetName 拼出归档名，与 .goreleaser.yaml 的 name_template 一致。
@@ -252,10 +271,27 @@ func assetURL(rel *release, name string) (string, error) {
 			if a.URL == "" {
 				break
 			}
+			if err := checkURL(a.URL); err != nil {
+				return "", fmt.Errorf("asset %s: %w", name, err)
+			}
 			return a.URL, nil
 		}
 	}
 	return "", fmt.Errorf("release %s has no asset %s", rel.TagName, name)
+}
+
+// checkURL 只允许 http/https，拒绝 file://、ftp:// 等 scheme。
+// 归档与校验和同源时 sha256 无法防同源篡改，但至少不能让下载器
+// 去读本地文件或非 HTTP 协议；企业级镜像用 http 也在此放行。
+func checkURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid URL %q: %w", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("unsupported URL scheme %q", u.Scheme)
+	}
+	return nil
 }
 
 // Compare 比较版本号，返回 -1 / 0 / 1。
@@ -313,6 +349,9 @@ func getJSON(client *http.Client, endpoint string, v any) error {
 }
 
 func fetchBytes(client *http.Client, endpoint string) ([]byte, error) {
+	if err := checkURL(endpoint); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
@@ -338,7 +377,16 @@ func fetchBytes(client *http.Client, endpoint string) ([]byte, error) {
 			Body:   strings.TrimSpace(string(snippet)),
 		}
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxDownload))
+	// 读上限 +1：超限要显式报错，而不是静默截断出一个能解析成功、
+	// 却残缺的归档/JSON，让失败原因难以定位。
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxDownload+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxDownload {
+		return nil, fmt.Errorf("response from %s exceeds the %d-byte limit", endpoint, maxDownload)
+	}
+	return b, nil
 }
 
 func isNotFound(err error) bool {

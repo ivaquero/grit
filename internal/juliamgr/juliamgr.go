@@ -55,19 +55,6 @@ var Ops = []string{
 	OpStatus, OpGc, OpLeaves, OpMaturity,
 }
 
-// EnvOps 是走 state 通道、必须由调用方 eval 的操作。
-var EnvOps = []string{OpActivate, OpDeactivate, OpCurrent, OpEnvs}
-
-// IsEnvOp 判断操作是否属于环境动作。
-func IsEnvOp(op string) bool {
-	for _, e := range EnvOps {
-		if e == op {
-			return true
-		}
-	}
-	return false
-}
-
 // Valid 判断操作名是否合法。
 func Valid(op string) bool {
 	for _, o := range Ops {
