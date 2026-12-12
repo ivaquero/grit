@@ -28,6 +28,20 @@ jobs:
       - name: go test
         run: go test ./...
 
+      # 安装脚本的 bootstrap 是 shell 侧行为，go 测试覆盖不到；
+      # install.ps1 被点源时只导出函数不下载，所以这一步是纯本地的。
+      # 三平台都跑：pwsh 在 ubuntu / macos runner 上同样可用。
+      - name: install bootstrap tests
+        shell: pwsh
+        run: ./install.test.ps1
+
+      # 默认模板是 //go:embed 的内容源，坏了会直接落到用户机器上。
+      # git 自己就能校验 gitconfig 的语法与别名表，且 runner 上一定有 git；
+      # condarc / wezterm.lua 的校验需要额外依赖，留在本地脚本里做（见 PARITY-AUDIT 9.12）。
+      - name: bundled gitconfig parses
+        shell: bash
+        run: git config --file defaults/files/.gitconfig --list > /dev/null
+
   binaries:
     name: cross-compile
     needs: test

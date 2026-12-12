@@ -1,0 +1,41 @@
+# 依赖更新：Go 模块 + workflow 用到的 action。
+#
+# 这个仓库只有一个直接依赖（github.com/pelletier/go-toml/v2），但 action 有四个
+# （checkout / setup-go / goreleaser-action / upload-artifact），上游发版频率不低。
+# 限 PR 数量 + 每周一次，是为了不让机器人把 CI 历史刷成一串空提交；
+# 合并前由 .github/workflows/ci.yml 的 build / test / goreleaser check 把关。
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+    ignore:
+      # goreleaser-action 的大版本会换掉 goreleaser 配置的解析规则，
+      # 需要连 .goreleaser.yaml 一起看，不适合让机器人自动升。
+      - dependency-name: goreleaser/goreleaser-action
+        versions: ["major"]

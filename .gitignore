@@ -1,6 +1,12 @@
 *.exe
 *.sh
 *.ps1
+# 上面三条是为了不把临时脚本混进提交；但发布要用的脚本必须能跟踪。
+# install.ps1 / install.sh 早已跟踪所以不受影响，新建的测试脚本要显式放行，
+# 否则它既不会出现在 git status 里，CI 也会在干净检出上找不到它。
+!install.ps1
+!install.sh
+!install.test.ps1
 
 dist
 grit
