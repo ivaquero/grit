@@ -12,7 +12,7 @@
 #
 # 键名与 oxidizer 的 OX_ELEMENT 一一对应，迁移 custom.json 后原有的
 # bk<key> 条目可以直接 `grit file backup <key>` 对上同一个文件。
-# 只有两个键是 oxidizer 没有的：dc（见容器一节）与 gi（见下面注释）。
+# 比 oxidizer 多的键只有 `gi` 一个（见下面注释）。
 # 个别工具在同一台机器上有多种安装布局（VS Code portable / scoop persist），
 # 用 custom.toml 的 [elements] 覆盖，不改这里。
 
@@ -74,18 +74,14 @@ key = "bsh"
 unix = "~/.bash_history"
 
 # --- 容器 ---
-# dr 沿用 oxidizer：那是用户自己维护的 docker 配置副本，
-# 守护进程真正读的 config.json 单列为 dc，两者不会互相覆盖。
+# dr 沿用 oxidizer：那是用户自己维护的 docker 配置副本，与守护进程真正读的
+# config.json 分开，备份不会被运行期写入的临时凭据污染。config.json 不登记成
+# element——oxidizer 也没有这个键，需要时用 `grit file backup` 直接传路径。
 
 [[element]]
 key = "dr"
 unix = "~/.docker/custom.json"
 win = "~/.docker/custom.json"
-
-[[element]]
-key = "dc"
-unix = "~/.docker/config.json"
-win = "~/.docker/config.json"
 
 [[element]]
 key = "drd"

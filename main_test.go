@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ivaquero/grit/internal/complete"
 	"github.com/ivaquero/grit/internal/config"
 	"github.com/ivaquero/grit/internal/custom"
 	"github.com/ivaquero/grit/internal/doctor"
@@ -688,12 +689,79 @@ func TestBenchSpecPerShell(t *testing.T) {
 	if name != "bash" {
 		t.Fatalf("shell name = %q", name)
 	}
+	if runtime.GOOS == "windows" {
+		// Windows 宿主：不能传绝对路径（WSL 的 bash 看不见 C:/），也不能给
+		// ~ 加引号——加了引号 tilde 就不展开，source 一定失败。
+		if cmd != ". ~/.bashrc" {
+			t.Fatalf("windows posix source = %q, want \". ~/.bashrc\"", cmd)
+		}
+		return
+	}
 	// 路径自带引用，含空格时也不会被 hyperfine 劈成两个 argv。
 	if !strings.HasPrefix(cmd, ". '") || !strings.HasSuffix(cmd, "'") {
 		t.Fatalf("posix source = %q", cmd)
 	}
 	if !strings.Contains(cmd, ".bashrc") {
 		t.Fatalf("posix source = %q", cmd)
+	}
+}
+
+// 子命令帮助表必须与补全表里的子命令一致：漏一个，`grit <cmd> -h` 就会把
+// -h 当成参数往下传，报一个用户看不懂的错。
+func TestSubUsageCoversSubcommands(t *testing.T) {
+	all, err := complete.Candidates("subcommands", &config.Config{}, &custom.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// version 直接由 flag 打印，help 打印总用法，二者不需要单独的表项。
+	needless := map[string]bool{"version": true, "help": true}
+	for _, name := range all {
+		if needless[name] {
+			continue
+		}
+		if text, ok := subUsage[name]; !ok {
+			t.Fatalf("%s 没有子命令帮助", name)
+		} else if !strings.HasPrefix(text, "grit "+name) {
+			t.Fatalf("%s 的帮助文本没有以「grit %s」开头", name, name)
+		}
+	}
+	for name := range subUsage {
+		if !contains(all, name) {
+			t.Fatalf("subUsage 有 %s，但补全表里没有——多半是改名时漏了一处", name)
+		}
+	}
+}
+
+func contains(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
+}
+
+// grit bench 把用户的额外 flag 原样转给 hyperfine，因此 grit 自己的默认值
+// 必须让位——hyperfine 遇到重复的 --warmup 会直接报错，不会取后者。
+func TestBenchArgvUserFlagsWin(t *testing.T) {
+	if got := strings.Join(benchArgv("bash", nil, ". ~/.bashrc"), " "); got != "--warmup 3 --shell bash . ~/.bashrc" {
+		t.Fatalf("default argv = %q", got)
+	}
+	for _, tc := range []struct {
+		args []string
+		cmd  string
+		want string
+	}{
+		{[]string{"--warmup", "10"}, ". ~/.bashrc", "--shell bash --warmup 10 . ~/.bashrc"},
+		{[]string{"--warmup=10"}, ". ~/.bashrc", "--shell bash --warmup=10 . ~/.bashrc"},
+		{[]string{"-w", "10"}, ". ~/.bashrc", "--shell bash -w 10 . ~/.bashrc"},
+		{[]string{"-w10"}, ". ~/.bashrc", "--shell bash -w10 . ~/.bashrc"},
+		{[]string{"--runs", "5"}, ". ~/.bashrc", "--warmup 3 --shell bash --runs 5 . ~/.bashrc"},
+		{[]string{"--shell", "zsh", "--runs", "5"}, ". ~/.zshrc", "--warmup 3 --shell zsh --runs 5 . ~/.zshrc"},
+	} {
+		if got := strings.Join(benchArgv("bash", tc.args, tc.cmd), " "); got != tc.want {
+			t.Fatalf("args %v -> %q, want %q", tc.args, got, tc.want)
+		}
 	}
 }
 
@@ -735,5 +803,32 @@ func TestHistoryClearLinesPerShell(t *testing.T) {
 	// 落盘历史的路径要由 PowerShell 自己展开，所以 $env: 必须留在双引号里。
 	if !strings.Contains(joined, `"$env:APPDATA`) {
 		t.Fatalf("pwsh must let the shell expand APPDATA: %v", pwLines)
+	}
+}
+
+// custom.toml 的 [aliases] 与出厂表合并时：同名只换命令体（保留出厂的 os 限定，
+// 用户改的多半是行为不是平台），新名字追加在后面，整体顺序确定。
+func TestMergedAliasesUserOverride(t *testing.T) {
+	// 用户自定义别名要能盖掉出厂条目，且只覆盖同名项、顺序稳定。
+	cfg := &config.Config{Aliases: []config.Alias{
+		{Name: "ll", Cmd: "lsd -l", OS: "linux"},
+		{Name: "la", Cmd: "lsd -a"},
+	}}
+	cu := &custom.Config{Aliases: map[string]string{
+		"ll":  "exa -la",
+		"own": "chown $(id -un) {0}",
+	}}
+	got := mergedAliases(cfg, cu)
+	if len(got) != 3 {
+		t.Fatalf("merged len = %d: %+v", len(got), got)
+	}
+	if got[0].Name != "ll" || got[0].Cmd != "exa -la" || got[0].OS != "linux" {
+		t.Fatalf("override lost order / cmd / os: %+v", got[0])
+	}
+	if got[2].Name != "own" || got[2].Cmd == "" {
+		t.Fatalf("new alias must be appended last: %+v", got[2])
+	}
+	if cfg.Aliases[0].Cmd != "lsd -l" {
+		t.Fatal("mergedAliases must not mutate the shipped defaults")
 	}
 }

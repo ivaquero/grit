@@ -137,3 +137,31 @@ func TestMarshalKeepsPath(t *testing.T) {
 		t.Fatalf("Marshal mutated the receiver: Path=%q Exists=%v", c.Path, c.Exists)
 	}
 }
+
+// [aliases] 是「不重新编译就能加命令」的唯一入口，两件事必须有测试钉住：
+// 顺序稳定（否则 grit init 每次生成的脚本行序不同，dotfiles 仓库的 diff 会失真）、
+// 非法名字直接报错（坏名字会让整个 shell 启动语法失败）。
+func TestUserAliasesSortedAndValidated(t *testing.T) {
+	c := &Config{Aliases: map[string]string{"zz": "echo 1", "aa": "echo 2", "mm": "echo {0} x"}}
+	got := c.UserAliases()
+	if len(got) != 3 || got[0].Name != "aa" || got[1].Name != "mm" || got[2].Name != "zz" {
+		t.Fatalf("UserAliases not sorted: %+v", got)
+	}
+	if err := c.ValidateAliases(); err != nil {
+		t.Fatalf("valid aliases rejected: %v", err)
+	}
+	for _, bad := range []string{"bad name", "有中文", "a;b", ""} {
+		b := &Config{Aliases: map[string]string{bad: "echo x"}}
+		if err := b.ValidateAliases(); err == nil {
+			t.Errorf("alias name %q must be rejected", bad)
+		}
+	}
+	e := &Config{Aliases: map[string]string{"ok": "   "}}
+	if err := e.ValidateAliases(); err == nil {
+		t.Error("empty command must be rejected")
+	}
+	var nilCfg *Config
+	if len(nilCfg.UserAliases()) != 0 || nilCfg.ValidateAliases() != nil {
+		t.Error("nil config must behave as no user aliases")
+	}
+}

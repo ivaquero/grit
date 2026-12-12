@@ -4,6 +4,9 @@ package custom
 import (
 	"fmt"
 	"os"
+	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -39,6 +42,12 @@ type Config struct {
 
 	ProxyPorts map[string]int `toml:"proxy_ports,omitempty"`
 	Env        Env            `toml:"env,omitempty"`
+
+	// Aliases 是用户自己的纯转发别名（name -> 命令）。这是不重新编译就能扩
+	// 命令面的唯一入口：defaults/ 是 //go:embed 进二进制的，改它等于改仓库。
+	// 值支持 defaults/aliases.toml 用的同一套占位符（{0} / {self} / {shell}），
+	// 因为渲染走的是同一条路径。
+	Aliases map[string]string `toml:"aliases,omitempty"`
 
 	Path string `toml:"-"`
 
@@ -82,6 +91,54 @@ func (c *Config) init() {
 		c.ProxyPorts = map[string]int{}
 	}
 }
+
+// UserAlias 是一条用户自定义别名的稳定视图（name + cmd）。
+type UserAlias struct {
+	Name string
+	Cmd  string
+}
+
+// UserAliases 按名字排序返回 [aliases]，保证 `grit init` 的输出可复现——
+// map 的遍历顺序是随机的，不排序会让同一次配置每次生成出不同顺序的 shell 脚本。
+// 非法名字在这里直接跳过并由 ValidateAliases 报错，不静默渲染出坏命令。
+func (c *Config) UserAliases() []UserAlias {
+	if c == nil || len(c.Aliases) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(c.Aliases))
+	for n := range c.Aliases {
+		if validAliasName(n) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	out := make([]UserAlias, 0, len(names))
+	for _, n := range names {
+		out = append(out, UserAlias{Name: n, Cmd: c.Aliases[n]})
+	}
+	return out
+}
+
+// ValidateAliases 检查 [aliases] 的名字与命令。名字必须是 shell 可用的标识符
+// （与 defaults/aliases.toml 同一口径），命令不能为空。
+func (c *Config) ValidateAliases() error {
+	if c == nil {
+		return nil
+	}
+	for n, cmd := range c.Aliases {
+		if !validAliasName(n) {
+			return fmt.Errorf("custom.toml: alias name %q is not a valid command name (letters, digits, _ . -)", n)
+		}
+		if strings.TrimSpace(cmd) == "" {
+			return fmt.Errorf("custom.toml: alias %q has an empty command", n)
+		}
+	}
+	return nil
+}
+
+var aliasNameRe = regexp.MustCompile(`^[A-Za-z0-9_.\-]+$`)
+
+func validAliasName(s string) bool { return aliasNameRe.MatchString(s) }
 
 // ElementOverride 返回用户对本机 element 路径的覆盖。
 // 第二个返回值为 false 表示未覆盖，应沿用 registry 的声明。

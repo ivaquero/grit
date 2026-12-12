@@ -3,7 +3,11 @@
 # 覆盖的 defaults/files/ 里——模板随二进制分发，脱离仓库也能 catalyze。
 #
 # 模板本体是从 oxidizer 的 defaults/ 搬来的，内容原样保留（只统一成 LF）。
-# 文件名沿用 registry 惯例去掉前导点：.condarc -> condarc、.gitignore -> gitignore。
+# 文件名就是用户目录里那个点号名字的写法（.condarc / .gitconfig / .gitignore），
+# 与 oxidizer 的 defaults/ 一致；wezterm.lua 本来就没有前导点。
+# 路径必须与目录里的实际文件名逐字符相同——差一个前导点，doctor 就报
+# 「template not embedded」，catalyze 静默不落文件。main.go 用 `all:defaults/files`
+# 收录，是为了以后往这个目录加子目录时不踩 Go 的点号排除规则。
 #
 # oxidizer 的 oxygen 另有三项：oxab / oxap（aliases.sh 与 aliases.ps1 本体）
 # 在 Grit 里是 grit init 按 TOML 现生成的，没有静态文件可搬；
@@ -12,7 +16,7 @@
 # 真要重置配置，直接复制那份示例，而不是 catalyze 覆盖自己的 custom.toml。
 
 [files]
-grc = "defaults/files/condarc"
-grg = "defaults/files/gitconfig"
-grgi = "defaults/files/gitignore"
+grc = "defaults/files/.condarc"
+grg = "defaults/files/.gitconfig"
+grgi = "defaults/files/.gitignore"
 grwz = "defaults/files/wezterm.lua"

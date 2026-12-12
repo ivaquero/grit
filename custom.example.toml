@@ -46,3 +46,13 @@ k = "kaggle"
 # Windows 专用覆盖，与 oxide_folder_win 同一套约定。
 [env.julia_win]
 t = "D:/GitHub/blog-julia/pluto-deployment-environment"
+
+# 用户自己的纯转发别名：这是不重新编译就能加命令的唯一入口
+# （defaults/ 是 //go:embed 进二进制的，改它等于改仓库）。
+# 值支持出厂别名同一套占位符：{0} 参数、{shell} 目标 shell、{self} 二进制路径；
+# 参数只出现在末尾 → 渲染成 alias（shell 会把后续实参接在后面）；
+# 参数出现在命令中间 → 自动降级成函数，别自己手写 $1。
+# 与出厂别名同名时用户的赢，stderr 会给一行提示；名字只能是字母数字和 _ . -。
+[aliases]
+# gs = "git status {0}"
+# mk = "mkdir -p {0} && cd {0}"

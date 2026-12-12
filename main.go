@@ -5,6 +5,7 @@ package main
 import (
 	"embed"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +30,7 @@ import (
 	"github.com/ivaquero/grit/internal/vscode"
 )
 
-//go:embed defaults/*.toml defaults/plugins/*.toml defaults/files/*
+//go:embed defaults/*.toml defaults/plugins/*.toml all:defaults/files
 var defaultsFS embed.FS
 
 // version 由构建时注入：-ldflags "-X main.version=0.1.0"。
@@ -39,6 +40,21 @@ func main() {
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
+	}
+
+	// `grit help` / `-h` / `--help` 是成功的查询，退出码必须和敲错命令区分开；
+	// 以前两者都落到 default，于是 help 也返回 2，脚本里 `grit help && ...`
+	// 永远走不到第二支。
+	switch os.Args[1] {
+	case "help", "-h", "--help":
+		usageTo(os.Stdout)
+		return
+	}
+	if len(os.Args) > 2 && (os.Args[2] == "-h" || os.Args[2] == "--help") {
+		if text, ok := subUsage[os.Args[1]]; ok {
+			fmt.Fprintln(os.Stdout, text)
+			return
+		}
 	}
 
 	var err error
@@ -85,31 +101,132 @@ func main() {
 	}
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `grit — declarative shell and dotfile assembler
+func usage() { usageTo(os.Stderr) }
+
+func usageTo(w io.Writer) {
+	fmt.Fprint(w, `grit — declarative shell and dotfile assembler
 
   grit init --shell <bash|zsh|pwsh> [--only-installed] [--check]
                                     generate shell integration
   grit state <plugin> <action> [args] print shell code to eval (state channel)
   grit run <plugin> <action> [args]  run a declared action that needs Go-side logic
-  grit shell export [-d <default>] <key> [value...]
-                                    print one export in the target shell syntax
-  grit shell profile                  print the source line for the current shell
+  grit shell <proxy|env|history|export|profile> [args]
+                                    the state channel for session-scoped settings
   grit file <backup|restore|catalyze|propagate|edit|browse> [-n] [-t] <key>...
   grit manifest <backup|apply|clean> <tool> [slot] [-n]
                                     install-list backup, restore and cleanup
   grit hash <md5|sha1|sha256|sha512> [file...]
                                     file digests, identical output in every shell
-  grit bench [hyperfine flags]          time loading the current shell profile
-  grit doctor [--strict]              check required commands and references
+  grit bench [hyperfine flags]      time loading the current shell profile
+  grit doctor [--strict]            check required commands and references
+  grit conv <name> [file]           convert a file in place, or emit a fixed-name output
   grit migrate [--from <json>] [--to <toml>] [-n] [-f]
   grit self-update [-f] [--version <tag>] [-n]
                                     download and install a release binary
-  grit conv <name> [file]             convert a file in place, or emit a fixed-name output
-  grit completion --shell <sh>        print a shell completion script
-  grit complete <context>             print candidates (used by the script)
   grit list <aliases|plugins|elements|keys|conv|oxides|oxygen|manifests>
+  grit completion --shell <sh>      print a shell completion script
+  grit complete <context> [args]    print candidates (used by the script)
+  grit version | help
+
+Run "grit <command> -h" for one command's usage.
 `)
+}
+
+// subUsage 支撑 `grit <子命令> -h`：把总用法原样再打一遍没有信息量，
+// 用户还得自己在二十行里挑那一行。
+var subUsage = map[string]string{
+	"init": `grit init --shell <bash|zsh|pwsh> [--only-installed] [--check]
+
+生成 shell 集成片段：别名、element 解析结果、proxy 函数、插件 [init]。
+--shell 省略时读 $GRIT_SHELL / 从父进程推断。
+--only-installed  跳过可执行文件不存在的插件条目。
+--check           不输出片段，只报告当前输出与既有产物是否一致（不一致退出码 1）。`,
+	"state": `grit state <plugin> <action> [args...]
+
+输出「需要 eval 的 shell 代码」，用于改变当前会话状态（切目录、设环境变量、
+起代理）。命令本身不改变状态，效果来自 shell eval 它的输出——所以
+` + "`grit state ...`" + ` 失败时你的会话一定没被动过。
+别名表里的 state 型条目走的就是这条路。`,
+	"run": `grit run <plugin> <action> [args...]
+
+执行声明中 runner = "run" 的动作：需要 Go 侧逻辑、但不产生 shell 代码的
+一次性操作（例如把 VS Code 配置目录打开、清理 Julia 缓存）。`,
+	"shell": `grit shell <proxy|env|history|export|profile> [args...]
+
+  proxy <on|off|status|port>  会话代理，端口取自 custom.toml 的 proxy_ports
+  env <key> [value]           会话级环境变量
+  export [-d <default>] <key> [value...]
+                              打印一条目标 shell 语法的 export；空值回落到 -d
+  profile                     打印当前 shell 的 rc 文件 source 行
+  history                     清理历史（-a 连同文件一起截断）
+所有子命令都按 $GRIT_SHELL / 探测出的 shell 语法输出。`,
+	"file": `grit file <backup|restore|catalyze|propagate|edit|browse> [-n] [-t] <key>...
+
+围绕注册表里的 element 操作配置文件：
+  backup     把用户目录的文件收进 grit 的备份区（写入前自动备份）
+  restore    从备份区写回用户目录
+  catalyze   用内置默认模板生成文件（模板路径见 defaults/oxygen.toml）
+  propagate  备份区 → 用户目录，方向与 restore 相同但语义是「同步」
+  edit       $EDITOR 打开注册表里该键的文件
+  browse     $FILEMANAGER 打开它所在目录
+  -n         dry-run，只说要做什么
+  -t         作用到该 element 名下的全部键，而不是参数里的单个键
+<key>... 接受 element 键（` + "`g`" + `、` + "`grc`" + `）与绝对/相对路径。`,
+	"manifest": `grit manifest <backup|apply|clean> <tool> [slot] [-n]
+
+软件清单：backup 导出当前安装列表，apply 按清单装回来，clean 清缓存。
+<tool> 取 defaults/manifest.toml 的段名（conda julia npm scoop tlmgr vscode winget）。
+[slot] 是该工具声明的命名清单，省略则用默认清单。
+-n 只打印将要执行的命令，不装不删。`,
+	"hash": `grit hash <md5|sha1|sha256|sha512> [file...]
+
+输出格式为 <hex> 两个空格 <name>，与 coreutils 的 md5sum / sha*sum 逐字节一致，
+三个平台三种 shell 同一格式。省略 file 时读标准输入。`,
+	"bench": `grit bench [hyperfine flags...]
+
+用 hyperfine 计时「当前 shell 加载它的 rc 要多久」，即 alias tt 的实现。
+额外参数原样转给 hyperfine，且以你传的为准（grit 的 --warmup 3 会自动让位，
+否则 hyperfine 会因重复开关直接报错）。需要 PATH 上有 hyperfine。`,
+	"doctor": `grit doctor [--strict]
+
+检查三件事：插件要求的命令在不在 PATH、注册表引用的文件是否可达、
+备份归属是否与 defaults/manifest.toml 一致（不一致会提示 manifestOwner）。
+--strict 把 warning 也当失败，退出码 1，适合放进 CI。`,
+	"conv": `grit conv <name> [file]
+
+执行 defaults/convert.toml 里声明的文档转换，<name> 见
+` + "`grit list conv`" + `（todocx / tohtml / topdf / totyp / tomp3 / tomp4 /
+toipynb / tomd / tojpg / topng / py2html / ipynb2py / pdref）。
+省略 file 时对当前目录的约定名操作，各转换器的输入输出名见 grit list conv。`,
+	"list": `grit list <aliases|plugins|elements|keys|conv|oxides|oxygen|manifests>
+
+  aliases    出厂 + custom.toml [aliases] 合并后的别名表
+  plugins    每个插件的动作及其 runner 类型
+  elements   注册表里的 element 键
+  keys       所有可传给 grit file 的键
+  conv       可用的文档转换器
+  oxides     每个键的备份路径（OX_OXIDE 的等价物）
+  oxygen     每个键的生成命令（OX_OXYGEN 的等价物）
+  manifests  defaults/manifest.toml 的工具与清单槽位`,
+	"completion": `grit completion --shell <bash|zsh|pwsh>
+
+打印补全脚本，直接 source / eval 即可，候选项实时向二进制查询，
+所以新增别名不需要重新生成任何东西。`,
+	"complete": `grit complete <context> [args...]
+
+补全脚本调用的底层接口，不适合人手使用。context 取
+subcommands / actions / keys / converts / plugins / state-actions /
+run-plugins / run-actions / manifest-actions / manifest-tools /
+list-targets / shells / ports。`,
+	"migrate": `grit migrate [--from <json>] [--to <toml>] [-n] [-f]
+
+把 oxidizer 留下的 config.json 迁成 custom.toml。--from 默认在 oxidizer
+的几个常见位置查找，--to 默认写进 $GRIT 配置目录，-n 只看会发生什么，
+-f 覆盖已存在的目标文件。`,
+	"self-update": `grit self-update [-f] [--version <tag>] [-n]
+
+从 GitHub Release 下载对应平台的二进制并替换当前可执行文件。
+-f 强制重装同一版本；--version 指定 tag；-n 只报告目标版本与将要落盘的路径。`,
 }
 
 func loadConfig() (*config.Config, error) {
@@ -165,6 +282,11 @@ func cmdInit(args []string) error {
 	if err != nil {
 		return err
 	}
+	// [aliases] 是用户手写内容，坏名字会让生成的脚本在整个 shell 里语法失败，
+	// 所以在这里拒绝而不是渲染出半条命令。
+	if err := cu.ValidateAliases(); err != nil {
+		return err
+	}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Grit — generated by `grit init --shell %s`. Do not edit.\n", sh.Name())
@@ -192,7 +314,7 @@ func cmdInit(args []string) error {
 	b.WriteString(sh.Assoc("GRIT_ELEMENT", elementPairs(cfg, cu, isWin, root)) + "\n\n")
 
 	b.WriteString("# --- aliases ---\n")
-	for _, a := range cfg.Aliases {
+	for _, a := range mergedAliases(cfg, cu) {
 		if !matchesOS(a.OS) {
 			continue
 		}
@@ -311,6 +433,30 @@ func cmdInit(args []string) error {
 		fmt.Fprintln(os.Stderr, "grit: "+doctor.Check(cfg, cu, root, defaultsFS).Summary())
 	}
 	return nil
+}
+
+// mergedAliases 把 custom.toml 的 [aliases] 接到出厂别名表上。
+//
+// 同名时用户的赢，但保留出厂条目的 os 限定（用户多半只是换个命令体，不是换平台）；
+// 覆盖会在 stderr 提示一行——出厂有 49 条别名，`ll` / `cl` 这种短名很容易撞上，
+// 不提示的话用户只会觉得「我写的别名没生效」。
+// 值走的是和 defaults/aliases.toml 完全相同的渲染路径，因此 {0} / {self} / {shell}
+// 与「参数出现在命令中间就降级成函数」这些规则一并生效。
+func mergedAliases(cfg *config.Config, cu *custom.Config) []config.Alias {
+	out := append([]config.Alias(nil), cfg.Aliases...)
+	at := make(map[string]int, len(out))
+	for i, a := range out {
+		at[a.Name] = i
+	}
+	for _, ua := range cu.UserAliases() {
+		if i, ok := at[ua.Name]; ok {
+			fmt.Fprintf(os.Stderr, "note: custom.toml overrides alias %q\n", ua.Name)
+			out[i].Cmd = ua.Cmd
+			continue
+		}
+		out = append(out, config.Alias{Name: ua.Name, Cmd: ua.Cmd})
+	}
+	return out
 }
 
 // elementPairs 生成 GRIT_ELEMENT 的键值对。
@@ -592,7 +738,14 @@ func cmdList(args []string) error {
 
 	switch args[0] {
 	case "aliases":
-		for _, a := range cfg.Aliases {
+		cu, err := custom.Load(filepath.Join(gritRoot(runtime.GOOS == "windows"), "custom.toml"))
+		if err != nil {
+			return err
+		}
+		if err := cu.ValidateAliases(); err != nil {
+			return err
+		}
+		for _, a := range mergedAliases(cfg, cu) {
 			fmt.Printf("%-8s %s\n", a.Name, a.Cmd)
 		}
 	case "plugins":
@@ -865,6 +1018,13 @@ func benchSpec(sh shell.Shell) (shellName, command string, err error) {
 	if _, e := os.Stat(path); e != nil {
 		return "", "", fmt.Errorf("profile %s does not exist", path)
 	}
+	if runtime.GOOS == "windows" {
+		// Windows 宿主上被 `--shell bash` 拉起来的可能是 Git Bash，也可能是
+		// WSL 的 /bin/bash（本机实测两者对同一个命令串的结果不同：WSL 看不见
+		// C:/ 开头的路径）。计时语义是「这个 shell 加载它自己的 rc 要多久」，
+		// 所以传 ~ 形式，让实际执行的那个 shell 自己解析主目录。
+		return sh.Name(), ". ~/" + filepath.Base(path), nil
+	}
 	return sh.Name(), sh.Source(path), nil
 }
 
@@ -882,8 +1042,7 @@ func cmdBench(args []string) error {
 	if _, e := lookPath("hyperfine"); e != nil {
 		return fmt.Errorf("grit bench 需要 hyperfine，先安装：scoop install hyperfine / brew install hyperfine")
 	}
-	argv := append([]string{"--warmup", "3", "--shell", shellName}, args...)
-	argv = append(argv, command)
+	argv := benchArgv(shellName, args, command)
 	cmd := exec.Command("hyperfine", argv...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -896,6 +1055,32 @@ func cmdBench(args []string) error {
 		return e
 	}
 	return nil
+}
+
+// benchArgv 组装 hyperfine 的参数。grit 的默认值（--warmup 3 / --shell <name>）
+// 允许用户覆盖：hyperfine 对重复开关是直接报错的
+// （`error: the argument '--warmup <NUM>' cannot be used multiple times`），
+// 而「原样把额外 flag 转给 hyperfine」正是 grit bench 的卖点，两者必须兼容。
+func benchArgv(shellName string, args []string, command string) []string {
+	out := make([]string, 0, len(args)+4)
+	if !hasFlag(args, "--warmup", "-w") {
+		out = append(out, "--warmup", "3")
+	}
+	if !hasFlag(args, "--shell", "-s") {
+		out = append(out, "--shell", shellName)
+	}
+	out = append(out, args...)
+	return append(out, command)
+}
+
+// hasFlag 认四种写法：--warmup 2 / --warmup=2 / -w 2 / -w2。
+func hasFlag(args []string, long, short string) bool {
+	for _, a := range args {
+		if a == long || a == short || strings.HasPrefix(a, long+"=") || strings.HasPrefix(a, short) {
+			return true
+		}
+	}
+	return false
 }
 
 // cmdHash 计算文件摘要，对应 md5 / sha1 / sha2 / sha5 四个别名。

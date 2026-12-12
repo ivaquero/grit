@@ -19,6 +19,7 @@ import (
 var subcommands = []string{
 	"init", "state", "run", "file", "manifest", "hash", "bench", "shell", "doctor",
 	"migrate", "self-update", "conv", "completion", "complete", "list", "version",
+	"help",
 }
 
 var fileActions = []string{"backup", "restore", "catalyze", "propagate", "edit", "browse"}
