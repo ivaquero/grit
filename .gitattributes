@@ -1,0 +1,21 @@
+# 文本一律 LF 入库、LF 检出。
+#
+# 本机 core.autocrlf=true 会把检出文件变成 CRLF，而这里有两类文件吃不起这个：
+#   install.sh / install.ps1 —— `curl | sh` 读到 CRLF 会在行尾留下 \r，直接报错；
+#   defaults/files/ 的四份模板 —— grit 把内容原样写进用户目录，CRLF 会让
+#   catalyze 的产物与 oxidizer 的 defaults/ 不再逐字节相同，grit doctor 的
+#   一致性断言（TestBundledDefaultsAreSelfConsistent）也会挂。
+# eol=lf 优先于 core.autocrlf，克隆到 Windows 上也不会被改写。
+* text=auto eol=lf
+
+# 二进制不做换行处理，也不参与 diff。
+*.exe binary
+*.zip binary
+*.tar binary
+*.gz binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.woff binary
+*.woff2 binary

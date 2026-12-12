@@ -1,36 +1,65 @@
-# channel
+# grit 的 conda 起点配置。由 `grit file catalyze c` 生成，已存在时先备份再覆盖。
+#
+# 这份配置只解决三件事：装到哪、用什么解算器、失败时说什么。
+# 具体环境请交给 `grit manifest backup conda <slot>`，不要写进这里。
+
+# ---- 源 ----
 channels:
   - conda-forge
+# 只有 conda-forge：混 defaults 与 conda-forge 是解算冲突的主要来源。
+# 需要 defaults 里的包时临时 `conda install -c defaults <pkg>`，别写进全局。
+channel_priority: strict
+
+# 学校 / 公司内网镜像在这里挂，键是频道名，值是镜像根。
 # custom_channels:
 #   conda-forge: https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud
 
-# path
+# 屏蔽掉会强制拉 defaults 的元包（装 anaconda 元包等于把整个频道拖进来）。
+disallow:
+  - anaconda
+
+# ---- 解算 ----
+# libmamba 自 conda 23.10 起是默认解算器；写死是为了在老 conda 上也拿到同一行为。
+solver: libmamba
+# 先查 current_repodata（体积约为全量的一成），找不到包时再回落全量。
+# 冷启动解析能快好几秒，代价是新发布的包晚一会儿才可见。
+repodata_fns:
+  - current_repodata.json
+  - repodata.json
+# conda 环境里的 pip 依赖不自动补 python：python 版本由你显式决定。
+add_pip_as_python_dependency: false
+# 不让 conda 感知环境里 pip 装的包。设 true 时 conda 会试图「修复」pip 的产物，
+# 在两家混用的深度学习环境里这经常是事故现场。
+pip_interop_enabled: false
+
+# ---- 位置 ----
 envs_dirs:
   - ~/.conda/envs
 pkgs_dirs:
   - ~/.conda/pkgs
+# 跨盘安装时 conda 会静默复制而不是报错；允许软链接，装完仍可用
+# `grit manifest clean conda` 回收 pkg 缓存。
+allow_softlinks: true
+rollback_enabled: true
 
-# network
-remote_max_retries: 1
-ssl_verify: true
-
-# solver
-auto_update_conda: true
-channel_priority: strict
-pip_interop_enabled: true
+# ---- 行为 ----
+# 不让 base 进 shell：几十个环境时 base 自动激活是最烦的默认行为。
+auto_activate_base: false
+# 不自动升级 conda 本体——升级 conda 应该是一次有意识的操作。
+auto_update_conda: false
+notify_outdated_conda: false
+# 新建环境默认带上 conda-tree：grit 的 conda 清单导出（cls / lv）依赖它。
 create_default_packages:
   - conda-tree
-pinned_packages: []
-disallow:
-  - anaconda
-add_pip_as_python_dependency: false
-use_pip: false
 
-# package
-rollback_enabled: true
-allow_softlinks: true
-safety_checks: enabled
+# ---- 网络 ----
+remote_connect_timeout: 10
+remote_read_timeout: 60
+remote_max_retries: 2
+ssl_verify: true
 
-# output
+# ---- 输出 ----
 show_channel_urls: true
+# 出错时不上传本机包信息，先自查。
 report_errors: false
+safety_checks: enabled

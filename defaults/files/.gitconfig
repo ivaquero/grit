@@ -1,113 +1,158 @@
+# grit 的 git 起点配置。由 `grit file catalyze g` 生成，已存在时先备份再覆盖。
+#
+# 分节原则：先「决定行为」的（core / init / pull / push / merge），
+# 再「只是省字」的（pretty / alias）。改这份文件时请把理由写在配置上面——
+# git 的默认值会变，理由不会。
+#
+# 三处需要你自己确认：[user] 的身份、[credential] 的助手、[core] 的换行策略。
+# 它们要么依赖机器，要么依赖你团队的习惯，模板不该替你决定，所以留了注释而不是值。
+
 [user]
-user =
-email =
+	# 填一次全局，项目里用 `git config --local user.email ...` 覆盖。
+	# 有多个身份（学校 / 公司 / 开源）时别改这里，改用 includeIf：
+	#   [includeIf "gitdir:~/work/"]
+	#       path = ~/.gitconfig-work
+	name =
+	email =
+
+[core]
+	# Windows 上的换行是最容易埋雷的一项：仓库内存 LF，工作区按需转换。
+	# input = 检出时不转换、提交时强制转 LF，跨 Windows / WSL / Linux 共用
+	# 同一个仓库时这是最不容易出问题的选择。只在纯 Windows 工具链的仓库里
+	# 才考虑 true（那会让文件带 CRLF 进仓库）。
+	autocrlf = input
+	# 全局忽略清单交给 grit 的另一个键：grit file catalyze gi
+	excludesfile = ~/.gitignore
+	# 显式写死而不是依赖平台默认：WSL 里 core.symlinks 可能被关掉，
+	# 于是符号链接会被当普通文本文件提交进去。
+	symlinks = true
+	editor = vim
+	# 空白字符在 diff 里高亮而不是修改进提交。
+	whitespace = fix,-indent-with-non-tab,trailing-space,cr-at-eol
+
+[init]
+	# 新仓库默认分支名，别再用 master。
+	defaultBranch = main
 
 [credential]
-helper = store
+	# store 是明文落盘（~/.git-credentials），只适合加密的磁盘。
+	# Windows 推荐 manager，macOS 推荐 osxkeychain，Linux 上可用 libsecret。
+	# 换助手时把上面这行删掉，否则两个助手会依次被尝试。
+	helper = store
 
 [commit]
-gpgsign = false
+	verbose = true
+	gpgsign = false
 
 [gpg]
-program = gpg
+	program = gpg
 
 [pull]
-rebase = false
+	# 明确 false：默认的 merge 行为让线性历史变得不可读，
+	# 但隐式 rebase 会在你不知情时重写本地提交。要 rebase 就显式说。
+	rebase = false
+
+[push]
+	# 新分支第一次推送不再要求手写 -u。
+	autoSetupRemote = true
+	# 只推当前分支，避免 git push 顺手把别的本地分支也推上去。
+	default = current
+
+[fetch]
+	# 远端删掉的分支在本地同步消失，而不是留下一堆 origin/foo 幽灵。
+	prune = true
+
+[rerere]
+	# 重复冲突解决一次就记住（冲突再现时自动重放）。
+	# 不开 autoupdate：那会在你没检查时就往索引里写解决结果。
+	enabled = true
 
 [merge]
-conflictstyle = diff3
+	# zdiff3 比 diff3 少一半噪音：只标共同祖先差异，不再重复整段 base。
+	conflictstyle = zdiff3
+	# 合并前把工作区是否干净说清楚，别等到半途失败。
+	ff = true
 
 [diff]
-colorMoved = default
+	# histogram 在移动/重排代码时给出的块比默认 Myers 少得多，
+	# 对重构过的提交尤其明显。
+	algorithm = histogram
+	colorMoved = default
+
+[color]
+	ui = auto
+
+[advice]
+	# 这几条教学提示对第一次用 git 的人有用，对天天用的是噪音。
+	detachedHead = false
+	statusHints = false
+
+[pretty]
+	# 三种粒度：一行看骨架、带作者时间的一行、带图的。
+	lg = %C(yellow)%h%Creset %s%C(dim green) (%ar, %an)%Creset
+	lgf = %C(cyan)* %C(yellow)%h%Creset %ad %C(dim white)[%an]%Creset %s%C(red)%d%Creset
+	graph = %C(yellow)%h %C(red)%d %Creset%s %C(dim green)%ar %C(dim white)%an
 
 [alias]
-# basics
-cf = config
-h = help
-ii = init
-ig = ignore
-ui = !lazygit
-# summary
-cnt = rev-list --count HEAD
-sum = !onefetch
-graph = log --graph --oneline --decorate --all
-graph2 = log --graph --abbrev-commit --decorate --date=relative --all
-# clone
-cln = clone
-cln-clean = cln --depth 1 --no-checkout
-# add
-a = add
-aa = a --all
-# branch
-br = branch
-br-ls = br --all
-br-rm = br --delete
-br-rm-rmt = br --delete --remotes
-br-clean = "!f(){ git branch -D $(git branch --list '${1}*') };f"
-# commit
-c = commit
-ci = c --interactive
-# checkout
-co = checkout
-cob = co -b
-# clean
-cl = clean
-cl-ign = !git rm -rf --cached . && git add .
-ls-blob = !"git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectname) %(objectsize) %(rest)' | grep 'blob' | sort -k 2 -n"
-ls-blob-10 = !"git ls-blob | tail -n 10"
-cmpr = repack -a -d -f --depth=300 --window=300 --window-memory=1g
-# diff
-df = diff
-# fetch
-f = fetch
-# grep
-gr = grep
-grn = gr --line-number
-# log
-lg = log
-lgg = lg --graph
-lgo = lg --oneline
-lgor = lgo --oneline --reverse
-# ls-files
-ls = ls-files
-lsd = ls --debug
-lsfn = ls --full-name
-# merge
-m = merge
-# pull
-p = pull
-pup = pull upstream
-sync = "!f(){ git pull upstream ${1} && git push origin ${1}; };f"
-# push
-ps = push
-publish = push -u origin
-# reset
-undo = reset --soft HEAD^
-squash = reset --soft
-squash-n = "!f(){ git reset --soft HEAD~${1}; };f"
-# rebase
-rb = rebase
-rbi = rebase --interactive
-# revert
-rv = revert
-# status
-st = status
-# tag
-tg = tag
-tg-rm = tg --delete
-tg-rm-rmt = push origin --delete
-tg-ls = tg --list
-tg-cl = tg --cleanup
-tg-edit = tg --edit
-tg-annot = tg --annotate
-# origin
-ori-add = remote add origin
-ori-add-url = remote set-url
-ori-rnm = remote rename origin
+	# ---- 读 ----
+	st = status -sb
+	lg = log --pretty=lg -n 25
+	lgs = log --stat -n 10
+	lgf = log --graph --date=short --pretty=lgf
+	# 只看某人最近的提交，评审合作者改动时用
+	who = log --author
+	cnt = rev-list --count HEAD
 
-# [http]
-# version = HTTP/1.1
-# proxy = http://127.0.0.1:7890
+	# ---- 暂存 ----
+	a = add
+	aa = add --all
+	unstage = restore --staged
+	# 把当前脏状态压成一个临时提交，稍后 squash 掉
+	wip = commit -am --no-verify
 
-# [https]
-# proxy = https://127.0.0.1:7890
+	# ---- 提交 ----
+	ci = commit
+	amend = commit --amend --no-edit
+	last = show --stat HEAD
+	# 修补前一个提交（fixup! 会自动拼上标题，rebase --autosquash 收）
+	fix = commit --fixup
+
+	# ---- 分支 ----
+	br = branch -vv --sort=-committerdate
+	cb = checkout -b
+	co = checkout
+	# 删掉已合并进 main 的本地分支；未合并的保留下来让人自己确认
+	bmerged = "!f(){ git branch --merged main | grep -v -e main -e '*' | xargs -r git branch -d; };f"
+
+	# ---- 撤销 ----
+	# 撤销最近一次提交，改动留在暂存区（比 reset --hard 安全得多）
+	undo = reset --soft HEAD^
+	# 丢弃指定文件的工作区改动（要求写清路径，避免一键清空）
+	discard = "!f(){ git restore --source=HEAD --worktree -- \"$@\"; };f"
+	# rebase 后悔药：所有 HEAD 移动都有记录
+	hist = reflog --date=relative
+
+	# ---- 远端 ----
+	url = remote -v
+	seturl = remote set-url
+	# 浅克隆一份，只读代码或跑 CI 时用
+	fclone = clone --depth 1
+	# 拉上游再推自己 fork，fork 工作流的一条命令搞定
+	sync = "!f(){ git pull upstream \"${1:-main}\" && git push origin \"${1:-main}\"; };f"
+
+	# ---- 标签 ----
+	tg = tag -l --sort=-v:refname
+	tga = tag -a
+	tagpush = push --tags
+	tagrm = "!f(){ git tag -d \"$1\" && git push origin :refs/tags/\"$1\"; };f"
+
+	# ---- 仓库体积 ----
+	# 按对象大小列出最占地方的文件，排查误提交的权重文件 / 数据集
+	big = "!f(){ git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | awk '/^blob/ {print $2, $3}' | sort -rn | head -n \"${1:-10}\"; };f"
+	# 真正回收空间：gc 会重写 packs，--aggressive 慢但适合大仓库
+	gc = gc --prune=now
+
+	# ---- 可选（需要外部工具，装了再取消注释）----
+	# ui = !lazygit
+	# sum = !onefetch
+	# dif = !delta

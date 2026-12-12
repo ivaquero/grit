@@ -1,13 +1,109 @@
-# General
+# grit 的全局忽略清单。由 `grit file catalyze gi` 生成，落到 ~/.gitignore，
+# 并由 .gitconfig 的 core.excludesfile 引用。
+#
+# 这里只放「任何仓库都不该提交」的东西。项目特有的产物请写进仓库自己的
+# .gitignore——全局清单里出现 `data/` 这种模式，会让下一个人在错的仓库里
+# 发现自己的数据文件被静默忽略。
+
+# ---- 操作系统 ----
 .DS_Store
 .AppleDouble
 .LSOverride
-
-# Icon must end with two \r
-Icon
-
-# Thumbnails
 ._*
+Icon
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 
-# Local History for Visual Studio Code
+# ---- 编辑器与终端 ----
+.vscode/
+!.vscode/settings.json.example
+!.vscode/extensions.json
+.idea/
+*.iml
 .history/
+.netrwhist
+*~
+.\#*
+\#*\#
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+
+# ----  notebook 与数据科学 ----
+.ipynb_checkpoints/
+*.chkpnt*.ipynb
+.jupyter/
+profile_default/
+dask-worker-space/
+
+# ---- 训练产物（体积大、可再生，绝不该进 git）----
+*.pt
+*.pth
+*.onnx
+*.pb
+*.h5
+*.ckpt
+*.safetensors
+runs/
+wandb/
+mlflow.db
+lightning_logs/
+tensorboard/
+
+# ---- 数据集与缓存 ----
+.cache/
+model_zoo/
+*.nii.gz
+*.nrrd
+*.dcm
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.iso
+
+# ---- 文档与编译产物 ----
+*.pdf
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.out
+*.log
+Typst_output/
+
+# ---- 环境与密钥（这类被忽略是兜底，正解是永远别写进仓库）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets.toml
+
+# ---- 系统/临时 ----
+*.swp
+*.swo
+*.tmp
+*sync-conflict*
