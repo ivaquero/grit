@@ -20,11 +20,18 @@ func ToSlash(p string) string {
 	return strings.ReplaceAll(p, `\`, "/")
 }
 
+// FromSlash 无条件把正斜杠换成反斜杠，与 ToSlash 严格对称。
+// 不用 filepath.FromSlash：它只在 Windows 宿主上替换，非 Windows 宿主上是恒等，
+// 会让「目标 shell 是 Windows」的生成结果依赖 CI/用户宿主而漂移。
+func FromSlash(p string) string {
+	return strings.ReplaceAll(p, "/", `\`)
+}
+
 // Norm 把路径归一成目标平台的风格。
 func Norm(p string, isWin bool) string {
 	p = ToSlash(p)
 	if isWin {
-		return filepath.FromSlash(p)
+		return FromSlash(p)
 	}
 	return p
 }
@@ -140,7 +147,7 @@ func Join(base, rel string, isWin bool) string {
 	}
 	p := path.Join(ToSlash(base), ToSlash(rel))
 	if isWin {
-		return filepath.FromSlash(p)
+		return FromSlash(p)
 	}
 	return p
 }

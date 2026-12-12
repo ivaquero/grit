@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -103,18 +104,21 @@ func Resolve(name string, cu *custom.Config, isWin bool) (string, error) {
 			name = v
 		}
 	}
-	spec := ospath.Expand(name, isWin)
-	if spec == "" {
+	// 两段式：先按宿主风格展开，供 os.Stat 访问真实文件系统；再按目标 shell
+	// 归一返回值，写进 sh.Export 时才是目标 shell 能识别的路径。
+	// 只用 isWin 展开会在 Linux CI 上把 /tmp/x 变成 \tmp\x，stat 必然失败。
+	host := ospath.Expand(name, runtime.GOOS == "windows")
+	if host == "" {
 		return "", fmt.Errorf("empty julia environment")
 	}
-	info, err := os.Stat(spec)
+	info, err := os.Stat(host)
 	if err != nil {
 		return "", fmt.Errorf("julia environment %q: %w", name, err)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("julia environment %q is not a directory", spec)
+		return "", fmt.Errorf("julia environment %q is not a directory", host)
 	}
-	return spec, nil
+	return ospath.Norm(host, isWin), nil
 }
 
 // defaultSpec 返回当前 Julia 版本的共享环境。

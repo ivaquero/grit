@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ivaquero/grit/internal/custom"
+	"github.com/ivaquero/grit/internal/ospath"
 )
 
 func TestPkgExpr(t *testing.T) {
@@ -114,8 +115,10 @@ func TestResolveUsesPlatformShortcuts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != win {
-		t.Fatalf("got %q want %q", got, win)
+	// 目标是 pwsh，返回值按 Windows 风格归一；宿主 Linux 上 win 是 POSIX 路径，
+	// 所以比较归一前的等价形式，只验证确实选了 JuliaWin 表而不是 Julia 表。
+	if got != ospath.Norm(win, true) {
+		t.Fatalf("got %q want %q", got, ospath.Norm(win, true))
 	}
 }
 

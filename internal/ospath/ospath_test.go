@@ -11,7 +11,8 @@ func TestNorm(t *testing.T) {
 	if got := Norm(`C:\a\b`, false); got != "C:/a/b" {
 		t.Fatalf("posix style: %q", got)
 	}
-	if got := Norm("C:/a/b", true); got != filepath.FromSlash("C:/a/b") {
+	// Windows 风格由目标 shell 决定，与宿主无关：Linux CI 上也要产出反斜杠。
+	if got := Norm("C:/a/b", true); got != `C:\a\b` {
 		t.Fatalf("windows style: %q", got)
 	}
 }
@@ -59,8 +60,9 @@ func TestJoin(t *testing.T) {
 }
 
 func TestJoinWindowsStyle(t *testing.T) {
+	// 同样与宿主无关：期望字面反斜杠，而不是 filepath.FromSlash 的宿主结果。
 	got := Join("C:/base", "a/b", true)
-	if got != filepath.FromSlash("C:/base/a/b") {
+	if got != `C:\base\a\b` {
 		t.Fatalf("got %q", got)
 	}
 }

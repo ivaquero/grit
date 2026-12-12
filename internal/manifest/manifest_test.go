@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -217,7 +218,15 @@ func TestDryRunPreviewIsBounded(t *testing.T) {
 		t.Fatalf("preview must be bounded, got %q", got)
 	}
 	// 归一化仍然发生，预览里看到的是将要写入的内容。
-	if idx := strings.Index(got, "a"); idx < 0 || strings.Index(got, "b") < idx {
+	// 只看缩进行（"  a"），不要把首行目标路径算进去——临时目录名在
+	// Windows 上恰含 'a'（AppData），在 Linux 上不含，曾让这条断言变成假阳性。
+	var entries []string
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "  ") {
+			entries = append(entries, strings.TrimSpace(line))
+		}
+	}
+	if !slices.Equal(entries, []string{"a", "b", "c"}) {
 		t.Fatalf("entries should be sorted in the preview: %q", got)
 	}
 }
