@@ -1,5 +1,6 @@
 name = "cargo"
 abbr = "cg"
+# oxidizer 的 cargo 族共 25 条，grit 覆盖其中 23 条。剩下两条在原版侧就是坏的：
 requires = "cargo"
 
 [actions]
@@ -19,3 +20,7 @@ ts = "cargo test {0}"
 fx = "cargo fix {0}"
 pb = "cargo publish {0}"
 ii = "cargo init {0}"
+
+# 注：oxidizer 的 `cgcr` 调 `cargo create`（本机 cargo 1.100 实测 no such command），
+#     `cgif` 写成 `cargo $($pkg + ' info')`，而 `$pkg` 在整个 lang_rust.ps1 里只出现这一次、从未赋值，
+#     函数又不转发 `$args`，所以它永远只能跑一次不带包名的 `cargo info`。两条都不镜像。

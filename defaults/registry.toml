@@ -1,5 +1,25 @@
 # GRIT_ELEMENT 注册表：平台差异在这里表达，不在代码里。
-# unix / win 缺省表示该平台不注册这一项。
+#
+# 字段语义
+#   unix / win      按**目标 shell** 选列：Windows 上跑 Git Bash 取 unix 列
+#   darwin / linux  仅当宿主系统匹配时覆盖 unix 列（两家路径确实不同步的项）
+#   缺省表示该平台不注册这一项，doctor 与补全会把它当不存在而不是报错
+#
+# 记号
+#   {conf}      grit 配置根目录（$GRIT 或 os.UserConfigDir()/grit）
+#   ${NAME}     环境变量；未设置时整条路径作废，绝不留下半截路径
+#   ~ / 相对值   相对用户主目录
+#
+# 键名与 oxidizer 的 OX_ELEMENT 一一对应，迁移 custom.json 后原有的
+# bk<key> 条目可以直接 `grit file backup <key>` 对上同一个文件。
+# 只有两个键是 oxidizer 没有的：dc（见容器一节）与 gi（见下面注释）。
+# 个别工具在同一台机器上有多种安装布局（VS Code portable / scoop persist），
+# 用 custom.toml 的 [elements] 覆盖，不改这里。
+
+[[element]]
+key = "ox"
+unix = "{conf}/custom.toml"
+win = "{conf}/custom.toml"
 
 [[element]]
 key = "zs"
@@ -18,6 +38,16 @@ key = "g"
 unix = "~/.gitconfig"
 win = "~/.gitconfig"
 
+# oxidizer 的 oxygen 里登记了 .gitignore 模板，却从未定义 OX_ELEMENT[gi]，
+# 所以它的 `iif gi` 是把模板覆盖到一个空路径上——落点本来就不存在。
+# 这里补上 git 真正会读的位置：不设置 core.excludesFile 时，
+# git 默认读 $XDG_CONFIG_HOME/git/ignore，未设置 XDG 时即 ~/.config/git/ignore，
+# 因此该模板开箱生效，不需要改 gitconfig。
+[[element]]
+key = "gi"
+unix = "~/.config/git/ignore"
+win = "~/.config/git/ignore"
+
 [[element]]
 key = "vi"
 unix = "~/.vimrc"
@@ -33,7 +63,122 @@ key = "ss"
 unix = "~/.config/starship.toml"
 win = "~/.config/starship.toml"
 
+# --- shell 历史 ---
+
+[[element]]
+key = "zsh"
+unix = "~/.zsh_history"
+
+[[element]]
+key = "bsh"
+unix = "~/.bash_history"
+
+# --- 容器 ---
+# dr 沿用 oxidizer：那是用户自己维护的 docker 配置副本，
+# 守护进程真正读的 config.json 单列为 dc，两者不会互相覆盖。
+
 [[element]]
 key = "dr"
+unix = "~/.docker/custom.json"
+win = "~/.docker/custom.json"
+
+[[element]]
+key = "dc"
 unix = "~/.docker/config.json"
 win = "~/.docker/config.json"
+
+[[element]]
+key = "drd"
+unix = "~/.docker/daemon.json"
+win = "~/.docker/daemon.json"
+
+[[element]]
+key = "pm"
+unix = "~/.config/containers/containers.conf"
+win = "~/AppData/Roaming/containers/containers.conf"
+
+# --- 包管理器与语言工具链 ---
+
+[[element]]
+key = "c"
+unix = "~/.condarc"
+win = "~/.condarc"
+
+[[element]]
+key = "s"
+unix = "~/.config/scoop/config.json"
+win = "~/.config/scoop/config.json"
+
+[[element]]
+key = "nj"
+unix = "~/.npmrc"
+win = "~/.npmrc"
+
+[[element]]
+key = "cg"
+unix = "~/.cargo/config.toml"
+win = "~/.cargo/config.toml"
+
+[[element]]
+key = "rs"
+unix = "~/.rustup/settings.toml"
+win = "~/.rustup/settings.toml"
+
+[[element]]
+key = "jl"
+unix = "~/.julia/config/startup.jl"
+win = "~/.julia/config/startup.jl"
+
+# --- 导航、提示符与终端 ---
+
+[[element]]
+key = "z"
+unix = "~/.config/zoxide/db.zo"
+win = "${LOCALAPPDATA}/zoxide/db.zo"
+
+[[element]]
+key = "lg"
+darwin = "~/Library/Application Support/lazygit/config.yml"
+linux = "~/.config/lazygit/config.yml"
+win = "~/AppData/Local/lazygit/config.yml"
+
+[[element]]
+key = "wt"
+win = "${LOCALAPPDATA}/Packages/Microsoft.windowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
+
+[[element]]
+key = "w"
+win = "${LOCALAPPDATA}/Packages/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe/LocalState/settings.json"
+
+# --- 应用配置 ---
+
+[[element]]
+key = "es"
+unix = "~/.config/espanso/config/default.yml"
+win = "${APPDATA}/espanso/config/default.yml"
+
+[[element]]
+key = "esb"
+unix = "~/.config/espanso/match/base.yml"
+win = "${APPDATA}/espanso/match/base.yml"
+
+# 末尾下划线只表示「这是个目录」，实际判定看 os.Stat。
+[[element]]
+key = "esx_"
+unix = "~/.config/espanso/match/packages"
+win = "${APPDATA}/espanso/match/packages"
+
+[[element]]
+key = "vs"
+unix = "~/.config/Code/User/settings.json"
+win = "${APPDATA}/Code/User/settings.json"
+
+[[element]]
+key = "vsk"
+unix = "~/.config/Code/User/keybindings.json"
+win = "${APPDATA}/Code/User/keybindings.json"
+
+[[element]]
+key = "vss_"
+unix = "~/.config/Code/User/snippets"
+win = "${APPDATA}/Code/User/snippets"

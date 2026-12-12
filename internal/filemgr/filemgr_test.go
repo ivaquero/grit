@@ -1,6 +1,7 @@
 package filemgr
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -322,5 +323,167 @@ func TestGuardRejectsSymlinkAliases(t *testing.T) {
 	}
 	if err := guard(link, real); err == nil {
 		t.Fatal("guard accepted two paths resolving to the same file")
+	}
+}
+
+// ---------------------------------------------------------------- 按 key 打开
+
+// Path 是 edf / tedf / brf 的唯一解析入口：三种键各有归属，
+// 且备份键不许跑出备份根。
+func TestPathResolvesEachKeyKind(t *testing.T) {
+	s := newFileSet(t)
+
+	if got, err := s.Path("cfg"); err != nil || got != s.Element["cfg"] {
+		t.Fatalf("element key: got %q, %v", got, err)
+	}
+	got, err := s.Path("bkcfg")
+	if err != nil || !strings.HasSuffix(filepath.ToSlash(got), "backup/shell/cfg") {
+		t.Fatalf("oxide key: got %q, %v", got, err)
+	}
+	if !ospath.Within(s.Backup, filepath.Clean(got)) {
+		t.Fatalf("oxide key resolved outside the backup root: %q", got)
+	}
+
+	// 内嵌模板不在磁盘上，直接编辑会改到二进制里去，必须指路 catalyze。
+	if _, err := s.Path("grcfg"); err == nil ||
+		!strings.Contains(err.Error(), "grit file catalyze cfg") {
+		t.Fatalf("template key must point at catalyze: %v", err)
+	}
+
+	if _, err := s.Path("nope"); err == nil ||
+		!strings.Contains(err.Error(), "no element entry") {
+		t.Fatalf("unknown key: %v", err)
+	}
+	if _, err := s.Path("bknope"); err == nil ||
+		!strings.Contains(err.Error(), "no oxides entry") {
+		t.Fatalf("unknown oxide key: %v", err)
+	}
+
+	// oxides 写歪成 "../secret" 时不能把它展开成备份根外的路径。
+	s.Oxide["bkevil"] = "../secret"
+	if _, err := s.Path("bkevil"); err == nil ||
+		!strings.Contains(err.Error(), "escapes the backup root") {
+		t.Fatalf("escaping oxide key must be rejected: %v", err)
+	}
+
+	s.Backup = ""
+	if _, err := s.Path("bkcfg"); err == nil ||
+		!strings.Contains(err.Error(), "oxide_folder") {
+		t.Fatalf("missing backup root: %v", err)
+	}
+}
+
+// dry-run 只汇报解析结果，绝不启动编辑器。
+func TestOpenDryRunLaunchesNothing(t *testing.T) {
+	s := newFileSet(t)
+	var out strings.Builder
+	if err := Open(s, InEditor, []string{"cfg"}, Options{DryRun: true, Out: &out}); err != nil {
+		t.Fatalf("dry open: %v", err)
+	}
+	if !strings.Contains(out.String(), "[dry]") || !strings.Contains(out.String(), s.Element["cfg"]) {
+		t.Fatalf("got %q", out.String())
+	}
+
+	out.Reset()
+	// 坏键记为 skip 并计入失败，其余键照常处理。
+	err := Open(s, InEditor, []string{"cfg", "nope"}, Options{DryRun: true, Out: &out})
+	if err == nil || !strings.Contains(err.Error(), "1 of 2 failed") {
+		t.Fatalf("bad key must count as a failure: %v", err)
+	}
+	if !strings.Contains(out.String(), "skip") {
+		t.Fatalf("got %q", out.String())
+	}
+
+	if err := Open(s, InEditor, nil, Options{DryRun: true, Out: io.Discard}); err == nil {
+		t.Fatal("no keys must be an error")
+	}
+}
+
+// withPath 把 PATH 查询换成固定集合，让程序选择可复现。
+func withPath(t *testing.T, present ...string) {
+	t.Helper()
+	old := lookPath
+	set := map[string]bool{}
+	for _, p := range present {
+		set[p] = true
+	}
+	lookPath = func(name string) (string, error) {
+		if set[name] {
+			return name, nil
+		}
+		return "", errors.New("not found")
+	}
+	t.Cleanup(func() { lookPath = old })
+}
+
+// 编辑器与分页器的选择：$EDITOR 优先、缺省退 code、目录不许用编辑器打开、
+// PATH 里一个候选都没有时给出能照着办的错误。
+func TestOpenArgvSelection(t *testing.T) {
+	t.Setenv("EDITOR", "")
+	t.Setenv("EDITOR_T", "")
+
+	withPath(t, "code", "vi", "less")
+	if got, err := openArgv(InEditor, "f", false); err != nil ||
+		strings.Join(got, "|") != "code|f" {
+		t.Fatalf("default editor must be code: got %v, %v", got, err)
+	}
+	// code 不在 PATH 上，报错要说明装哪个或设哪个变量。
+	withPath(t)
+	if _, err := openArgv(InEditor, "f", false); err == nil ||
+		!strings.Contains(err.Error(), "$EDITOR") {
+		t.Fatalf("missing editor: %v", err)
+	}
+	withPath(t, "vi", "less")
+	if got, _ := openArgv(InTermEditor, "f", false); strings.Join(got, "|") != "vi|f" {
+		t.Fatalf("terminal editor: %v", got)
+	}
+	if got, _ := openArgv(InPager, "f", false); strings.Join(got, "|") != "less|f" {
+		t.Fatalf("pager must fall back to less: %v", got)
+	}
+	withPath(t, "lsd")
+	if got, _ := openArgv(InPager, "d", true); strings.Join(got, "|") != "lsd|-l|d" {
+		t.Fatalf("directory lister: %v", got)
+	}
+	withPath(t)
+	if _, err := openArgv(InPager, "d", true); err == nil ||
+		!strings.Contains(err.Error(), "no directory lister") {
+		t.Fatalf("no lister: %v", err)
+	}
+	if _, err := openArgv(InPager, "f", false); err == nil ||
+		!strings.Contains(err.Error(), "no pager") {
+		t.Fatalf("no pager: %v", err)
+	}
+	// 编辑器打开目录是用户用错了命令，应当明说。
+	withPath(t, "code")
+	if _, err := openArgv(InEditor, "d", true); err == nil ||
+		!strings.Contains(err.Error(), "is a directory") {
+		t.Fatalf("editor on a directory: %v", err)
+	}
+	if _, err := openArgv(InTermEditor, "d", true); err == nil ||
+		!strings.Contains(err.Error(), "is a directory") {
+		t.Fatalf("terminal editor on a directory: %v", err)
+	}
+}
+
+// $EDITOR 常见写法带参数、带空格路径，必须原样拆成 argv。
+func TestSplitProgram(t *testing.T) {
+	if got := splitProgram(`"C:\Program Files\app\code.exe" --wait`, "code"); len(got) != 2 ||
+		got[0] != `C:\Program Files\app\code.exe` || got[1] != "--wait" {
+		t.Fatalf("quoted path with a space: %v", got)
+	}
+	if got := splitProgram("'subl -n'", "code"); strings.Join(got, "|") != "subl -n" {
+		t.Fatalf("a quoted whole value stays one word: %v", got)
+	}
+	if got := splitProgram("nano", "code"); strings.Join(got, "|") != "nano" {
+		t.Fatalf("plain value: %v", got)
+	}
+	// 没设 $EDITOR 且缺省程序不在 PATH 上时返回 nil，由调用方给出可照做的提示。
+	withPath(t)
+	if got := splitProgram("   ", "code"); got != nil {
+		t.Fatalf("fallback must require the program to exist: %v", got)
+	}
+	withPath(t, "code")
+	if got := splitProgram("", "code"); strings.Join(got, "|") != "code" {
+		t.Fatalf("fallback: %v", got)
 	}
 }

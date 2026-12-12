@@ -41,6 +41,73 @@ func isAbs(p string) bool {
 	return len(p) >= 3 && p[1] == ':' && p[2] == '/'
 }
 
+// Conf 展开声明式路径里的三类记号，然后交给 Expand 归一风格：
+//
+//	{conf}   → 配置根目录（与 GRIT 环境变量 / os.UserConfigDir 同源）
+//	${NAME}  → 环境变量，用于 Windows 的 %LOCALAPPDATA% / %APPDATA% 这类系统位置
+//	~/相对    → 用户主目录
+//
+// 记号无法解析（配置根为空、环境变量未设置）时返回空串，而不是留下半截路径：
+// 调用方一律按「该平台没有这一项」跳过，宁可少一个 element 也不能写出
+// "/Packages/.../settings.json" 这种指向不存在的目录、却看起来合法的路径。
+func Conf(p string, confDir string, isWin bool) string {
+	if p == "" {
+		return ""
+	}
+	if strings.Contains(p, "{conf}") {
+		if confDir == "" {
+			return ""
+		}
+		p = strings.ReplaceAll(p, "{conf}", ToSlash(confDir))
+	}
+	if strings.Contains(p, "${") {
+		resolved, ok := expandEnv(p)
+		if !ok {
+			return ""
+		}
+		p = resolved
+	}
+	return Expand(p, isWin)
+}
+
+// expandEnv 就地替换 ${NAME}，任一变量未设置即整体失败。
+func expandEnv(p string) (string, bool) {
+	var b strings.Builder
+	for {
+		i := strings.Index(p, "${")
+		if i < 0 {
+			b.WriteString(p)
+			return b.String(), true
+		}
+		j := strings.Index(p[i:], "}")
+		if j < 0 {
+			return "", false // 花括号不闭合，视为写坏的声明
+		}
+		name := p[i+2 : i+j]
+		if !validEnvName(name) {
+			return "", false
+		}
+		v, ok := os.LookupEnv(name)
+		if !ok || v == "" {
+			return "", false
+		}
+		b.WriteString(p[:i])
+		b.WriteString(ToSlash(v))
+		p = p[i+j+1:]
+	}
+}
+
+func validEnvName(s string) bool {
+	for i, r := range s {
+		ok := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
+			(i > 0 && r >= '0' && r <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // Expand 展开 ~ 与相对路径，然后归一风格。
 // 相对路径相对于用户主目录，与 grit 原有语义一致。
 func Expand(p string, isWin bool) string {

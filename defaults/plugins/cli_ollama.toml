@@ -12,3 +12,20 @@ rm = "ollama rm {0}"
 st = "ollama ps"
 ps = "ollama push {0}"
 pl = "ollama pull {0}"
+
+# ols：oxidizer 写的是 `ollama start`，但 ollama 没有 start 这个子命令，
+# 真正启动本地服务的是 serve。grit 保留命令名、换成可用实参。
+s = "ollama serve {0}"
+
+# 这四个动作是「设置当前会话的环境变量」，必须由父 shell 执行，走 state 通道。
+# -d 给出无参数时的默认值，对应 oxidizer 的 IsNullOrEmpty 分支；
+# 导出语句由 `grit shell export` 按目标 shell 语法生成（bash 出 export K='v'，
+# pwsh 出 $env:K = 'v'），所以模板本身与 shell 无关，不必写两套。
+[state]
+ol_host = "{self} shell export -d '127.0.0.1' OLLAMA_HOST {0}"
+ol_origns = "{self} shell export -d '*' OLLAMA_ORIGINS {0}"
+ol_max_models = "{self} shell export -d '2' OLLAMA_MAX_LOADED_MODELS {0}"
+ol_num_parallel = "{self} shell export -d '4' OLLAMA_NUM_PARALLEL {0}"
+
+# 有意不照搬：oxidizer 的 OLLAMA_ORIGINS 默认值写成带反斜杠的星号（PowerShell 单引号里
+# 的反斜杠是字面量），ollama 认的通配值是 *。grit 取可用值而不是复制坏值。

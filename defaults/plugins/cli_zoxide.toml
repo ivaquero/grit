@@ -1,0 +1,32 @@
+name = "cli_zoxide"
+# zoxide 目录跳转
+abbr = "z"
+requires = "zoxide"
+
+# oxidizer 的 zii 写死 `zoxide init zsh`，在 bash 下会生成错的脚本；
+# 这里交给参数。原版的 zed 调的是 zoxide 并不存在的 edit 子命令，不复刻。
+[actions]
+ii = "zoxide init {0}"
+h = "zoxide --help"
+a = "zoxide add {0}"
+rm = "zoxide remove {0}"
+sc = "zoxide query {0}"
+
+# 数据目录必须与 registry.toml 的 element z 指向同一处，
+# 否则 bkz 备份的库和实际用的库不是同一个文件。
+[init]
+bash = '''
+if [[ -z ${_ZO_DATA_DIR+x} ]]; then export _ZO_DATA_DIR="$HOME/.config/zoxide"; fi
+mkdir -p "$_ZO_DATA_DIR"
+eval "$(zoxide init bash)"
+'''
+zsh = '''
+if [[ -z ${_ZO_DATA_DIR+x} ]]; then export _ZO_DATA_DIR="$HOME/.config/zoxide"; fi
+mkdir -p "$_ZO_DATA_DIR"
+eval "$(zoxide init zsh)"
+'''
+pwsh = '''
+if (-not (Test-Path Env:_ZO_DATA_DIR)) { $env:_ZO_DATA_DIR = "$env:LOCALAPPDATA/zoxide" }
+New-Item -ItemType Directory -Path $env:_ZO_DATA_DIR -Force | Out-Null
+Invoke-Expression (& { (zoxide init powershell --hook pwd | Out-String) })
+'''

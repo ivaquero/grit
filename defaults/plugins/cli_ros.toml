@@ -1,0 +1,73 @@
+name = "cli_ros"
+# ros2 工作区助手
+abbr = "r2"
+requires = "ros2"
+# 模板里的 source / sudo 都是 POSIX 写法，Windows 上没有对应形态。
+os = "linux"
+
+# 分两类，故意写在同一张表里保持命令名唯一：
+#   1) oxidizer addons/cli_ros.ps1 的 31 条 ros2 子命令包装（同名同义，逐条对齐）；
+#   2) 原版没有、但 ROS 工作区天天要用的 colcon 动作（grit 扩展）。
+# 原版只有 r2b 一条 colcon，其余 colcon 名都取自 oxplugins 的语义，
+# 与 oxidizer 主仓库无冲突。
+[actions]
+# --- oxidizer 原版 31 条 ---
+b = "colcon build && source install/local_setup.sh"
+r = "ros2 run {0}"
+l = "ros2 launch {0}"
+p = "ros2 pkg {0}"
+pls = "ros2 pkg list {0}"
+pcrc = "ros2 pkg create --build-type ament_cmake {0}"
+pcrpy = "ros2 pkg create --build-type ament_python {0}"
+t = "ros2 topic {0}"
+tbw = "ros2 topic bw {0}"
+tls = "ros2 topic list {0}"
+tif = "ros2 topic info {0}"
+te = "ros2 topic echo {0}"
+tp = "ros2 topic pub {0}"
+s = "ros2 service {0}"
+sls = "ros2 service list {0}"
+sty = "ros2 service type {0}"
+sca = "ros2 service call {0}"
+i = "ros2 interface {0}"
+ils = "ros2 interface list"
+ish = "ros2 interface show {0}"
+ip = "ros2 interface package {0}"
+a = "ros2 action {0}"
+als = "ros2 action list"
+aif = "ros2 action info {0}"
+asg = "ros2 action send_goal {0}"
+pm = "ros2 param {0}"
+pmif = "ros2 param describe {0}"
+pms = "ros2 param set {0}"
+pmg = "ros2 param get {0}"
+pmd = "ros2 param dump {0}"
+pml = "ros2 param load {0}"
+
+# --- grit 扩展：colcon 工作区与 bag ---
+bf = "ros2 launch ros2_common_bags rosbag2_recorder_launch.py"
+bp = "ros2 bag play {0}"
+br = "ros2 bag record -a"
+bri = "ros2 bag info {0}"
+ci = "colcon list --names-only"
+cl = "colcon build --cmake-clean-cache {0}"
+cu = "sudo apt update && sudo rosdep update"
+db = "colcon info"
+dd = "colcon graph --deps-only"
+dg = "colcon graph"
+dl = "colcon extension-list"
+ds = "ros2 daemon status"
+ic = "colcon list --packages-up-to {0}"
+ii = "colcon list"
+ld = "colcon dependencies"
+li = "colcon list --paths-dependencies"
+lm = "colcon list --topological"
+pk = "colcon packages"
+pd = "colcon list --paths-dependents"
+sc = "source install/setup.bash {0}"
+sl = "source install/local_setup.sh && colcon status"
+u = "colcon test"
+ut = "ros2 test {0}"
+
+# 有意不复刻：原版 r2s 依赖 $OXIDIZER_ROS2_DIR，而该变量在 oxidizer 里
+# 从未导出，命令在原版也跑不通。

@@ -114,6 +114,17 @@ func checkOxides(cfg *config.Config, cu *custom.Config) []Entry {
 	sort.Strings(keys)
 
 	for _, k := range keys {
+		// 清单文件（bks / bkce{slot} / bkvsx …）本来就是 grit manifest 自己
+		// 造出来的列表，没有对应的真实配置位置，不该按缺失 element 报警。
+		if stem, ok := manifestOwner(cfg, k); ok {
+			out = append(out, Entry{
+				Scope:  "config",
+				Name:   k,
+				Detail: "install manifest: " + stem,
+				Level:  OK,
+			})
+			continue
+		}
 		name := strings.TrimPrefix(k, "bk")
 		el, ok := elements[name]
 		if !ok {
@@ -196,17 +207,27 @@ func checkPlugins(cfg *config.Config) []Entry {
 			continue
 		}
 		e := Entry{Scope: "plugin", Name: p.Name, Detail: p.Abbr}
-		if p.Requires == "" {
+		// 判定口径与 grit init 的 --only-installed 完全一致（config.Plugin.Available）：
+		// 声明了 [backend] 的插件只要族里任一程序在 PATH 里就算可用，
+		// 只看 requires 会把只装 micromamba 的机器误报成 conda 缺失。
+		wanted := p.Requires
+		if p.Backend != nil {
+			wanted = strings.Join(p.Backend.Probe, " / ")
+		}
+		if wanted == "" {
 			e.Level = OK
 			e.Detail = "no requirement"
 			out = append(out, e)
 			continue
 		}
-		e.Detail = p.Requires
-		if _, err := exec.LookPath(p.Requires); err != nil {
-			e.Level = Miss
-		} else {
+		e.Detail = wanted
+		if p.Available(func(name string) bool {
+			_, err := exec.LookPath(name)
+			return err == nil
+		}) {
 			e.Level = OK
+		} else {
+			e.Level = Miss
 		}
 		out = append(out, e)
 	}
@@ -222,10 +243,29 @@ func elementMap(cfg *config.Config) map[string]config.Element {
 }
 
 func hasPath(e config.Element, goos string) bool {
-	if goos == "windows" {
-		return e.Win != ""
+	// 走 Element.Path：registry 里的 {conf} / ${VAR} 记号只判「这一平台有没有声明」，
+	// darwin / linux 覆盖由宿主系统决定。
+	return e.Path(goos == "windows") != ""
+}
+
+// manifestOwner 报告某个 oxides 键属于哪份安装清单（命令词干）。
+// file 带 {slot} 时按前缀匹配，因为每个环境一份清单（bkceb、bkcek…）。
+func manifestOwner(cfg *config.Config, key string) (string, bool) {
+	if cfg == nil {
+		return "", false
 	}
-	return e.Unix != ""
+	for _, m := range cfg.Manifests {
+		if strings.Contains(m.File, "{slot}") {
+			if strings.HasPrefix(key, strings.ReplaceAll(m.File, "{slot}", "")) {
+				return m.Stem, true
+			}
+			continue
+		}
+		if key == m.File {
+			return m.Stem, true
+		}
+	}
+	return "", false
 }
 
 func missingNames(entries []Entry) []string {

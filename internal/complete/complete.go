@@ -17,20 +17,22 @@ import (
 )
 
 var subcommands = []string{
-	"init", "state", "run", "file", "shell", "doctor",
+	"init", "state", "run", "file", "manifest", "hash", "bench", "shell", "doctor",
 	"migrate", "self-update", "conv", "completion", "complete", "list", "version",
 }
 
-var fileActions = []string{"backup", "restore", "catalyze", "propagate"}
+var fileActions = []string{"backup", "restore", "catalyze", "propagate", "edit", "browse"}
 
-var listTargets = []string{"aliases", "plugins", "elements", "keys", "conv"}
+var manifestActions = []string{"backup", "apply", "clean"}
+
+var listTargets = []string{"aliases", "plugins", "elements", "keys", "conv", "oxides", "oxygen", "manifests"}
 
 // Contexts 是 `grit complete` 接受的全部上下文。
 func Contexts() []string {
 	return []string{
 		"subcommands", "actions", "keys", "plugins", "converts", "ports",
 		"shells", "list-targets", "state-actions", "run-plugins", "run-actions",
-		"julia-envs",
+		"manifest-actions", "manifest-tools", "julia-envs",
 	}
 }
 
@@ -64,6 +66,18 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 		return append([]string(nil), subcommands...), nil
 	case "actions":
 		return append([]string(nil), fileActions...), nil
+	case "manifest-actions":
+		return append([]string(nil), manifestActions...), nil
+	case "manifest-tools":
+		if cfg == nil {
+			return nil, nil
+		}
+		out := make([]string, 0, len(cfg.Manifests))
+		for _, m := range cfg.Manifests {
+			out = append(out, m.Tool)
+		}
+		slices.Sort(out)
+		return out, nil
 	case "list-targets":
 		return append([]string(nil), listTargets...), nil
 	case "shells":
@@ -92,10 +106,13 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 		return slices.Sorted(maps.Keys(cu.ProxyPorts)), nil
 
 	case "run-plugins":
-		// 只有声明了 [run] 的插件才需要通过 grit run 调用。
+		// 声明了 [run] 的插件要走 grit run；含环境槽位的 [actions] 也算，
+		// 因为它们的别名在 grit init 里就生成成 `grit run <plugin> <key> {0}`。
+		// 判定与 config.Plugin.HasEnvActions 共用，不在这里重复模板规则。
 		out := make([]string, 0, len(cfg.Order))
 		for _, name := range cfg.Order {
-			if len(cfg.Plugins[name].Run) > 0 {
+			p := cfg.Plugins[name]
+			if len(p.Run) > 0 || p.HasEnvActions() {
 				out = append(out, name)
 			}
 		}
@@ -112,7 +129,18 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 			return nil, nil
 		}
 		// run 的 key 就是完整命令名，不需要再拼 abbr。
-		return slices.Sorted(maps.Keys(p.Run)), nil
+		// [actions] 的 key 也要一起给出：含环境槽位的动作（cls / cup 这类）
+		// 在 grit init 里生成的别名就是 `grit run <plugin> <key>`，
+		// 只列 [run] 会让 TAB 漏掉这些实际能用的入口。
+		out := make([]string, 0, len(p.Run)+len(p.Actions))
+		for k := range p.Run {
+			out = append(out, k)
+		}
+		for k := range p.Actions {
+			out = append(out, k)
+		}
+		slices.Sort(out)
+		return slices.Compact(out), nil
 
 	case "state-actions":
 		// 没有插件名时静默返回空：补全过程里报错只会打断用户输入。
@@ -132,13 +160,13 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 }
 
 // elementKeys 只给出当前平台实际存在的 element。
+// 判定走 Element.Path，registry 里的 {conf} / ${VAR} 记号在这里只判「有没有声明」，
+// 环境变量缺失导致展开失败的项仍会出现在候选里——补全多一个候选，
+// 比因为一次 env 读取失败而让常用键凭空消失更可用。
 func elementKeys(cfg *config.Config) []string {
 	out := make([]string, 0, len(cfg.Elements))
 	for _, e := range cfg.Elements {
-		if runtime.GOOS == "windows" && e.Win == "" {
-			continue
-		}
-		if runtime.GOOS != "windows" && e.Unix == "" {
+		if e.Path(runtime.GOOS == "windows") == "" {
 			continue
 		}
 		out = append(out, e.Key)

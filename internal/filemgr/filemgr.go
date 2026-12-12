@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -24,6 +25,11 @@ const (
 	Restore   Action = "restore"   // 原 ipf / rdf：BACKUP/OXIDE -> ELEMENT
 	Catalyze  Action = "catalyze"  // 原 iif / clzf：OXYGEN -> ELEMENT
 	Propagate Action = "propagate" // 原 ppgf：      OXYGEN -> BACKUP/OXIDE
+
+	// Edit 与 Browse 不复制文件，只按 key 解析路径再交给外部程序，
+	// 因此走 Open 而不是 Run。
+	Edit   Action = "edit"   // 原 edf / tedf
+	Browse Action = "browse" // 原 brf
 )
 
 // Valid 判断动作名是否合法。
@@ -426,4 +432,196 @@ func copyDir(src, dst string) error {
 		}
 		return copyFile(p, target)
 	})
+}
+
+// ---------------------------------------------------------------- 打开配置
+
+// OpenMode 决定用哪一类程序打开解析出来的路径，对应 oxidizer 的
+// edf / tedf / brf 三个命令。
+type OpenMode int
+
+const (
+	InEditor     OpenMode = iota // $EDITOR，默认 code
+	InTermEditor                 // $EDITOR_T，默认 vi
+	InPager                      // bat / less，目录用 lsd / ls
+)
+
+const (
+	defaultEditor = "code"
+	defaultTerm   = "vi"
+)
+
+// Path 按 key 解析出要打开的文件。
+// 三种键与 grit file 的口径一致：element 键、bk 开头的备份键；
+// gr 开头的内嵌模板没有磁盘位置，只能先 catalyze。
+func (s Set) Path(key string) (string, error) {
+	if strings.HasPrefix(key, "bk") {
+		rel, ok := s.Oxide[key]
+		if !ok || rel == "" {
+			return "", fmt.Errorf("no oxides entry %q", key)
+		}
+		if s.Backup == "" {
+			return "", errors.New("oxide_folder is not set")
+		}
+		p := ospath.Join(s.Backup, rel, s.IsWin)
+		if err := checkWithin(s.Backup, p); err != nil {
+			return "", err
+		}
+		return p, nil
+	}
+	if _, isTemplate := s.Oxygen[key]; isTemplate && strings.HasPrefix(key, "gr") {
+		return "", fmt.Errorf("%s is an embedded default template: run `grit file catalyze %s` first, then edit the target",
+			key, strings.TrimPrefix(key, "gr"))
+	}
+	p, ok := s.Element[key]
+	if !ok || p == "" {
+		return "", fmt.Errorf("no element entry for %q", key)
+	}
+	return p, nil
+}
+
+// Open 把 keys 逐个交给外部程序，单个失败不影响其余。
+// 目录不存在时照常打开：编辑一个尚未创建的配置文件是常规操作，
+// 编辑器自己会建文件；父目录在这里补齐，避免编辑器报「路径不存在」。
+func Open(s Set, mode OpenMode, keys []string, opt Options) error {
+	if len(keys) == 0 {
+		return fmt.Errorf("no keys given")
+	}
+	if opt.Out == nil {
+		opt.Out = io.Discard
+	}
+	failed := 0
+	for _, key := range keys {
+		p, err := s.Path(key)
+		if err != nil {
+			failed++
+			fmt.Fprintf(opt.Out, "%-7s %-4s skip: %v\n", "open", key, err)
+			continue
+		}
+		if opt.DryRun {
+			fmt.Fprintf(opt.Out, "[dry] %-7s %-4s %s\n", "open", key, p)
+			continue
+		}
+		if err := openPath(mode, p); err != nil {
+			failed++
+			fmt.Fprintf(opt.Out, "%-7s %-4s error: %v\n", "open", key, err)
+			continue
+		}
+		fmt.Fprintf(opt.Out, "%-7s %-4s %s\n", "open", key, p)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d failed", failed, len(keys))
+	}
+	return nil
+}
+
+func openPath(mode OpenMode, p string) error {
+	info, statErr := os.Stat(p)
+	isDir := statErr == nil && info.IsDir()
+
+	argv, err := openArgv(mode, p, isDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return fmt.Errorf("create parent: %w", err)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", argv[0], err)
+	}
+	return nil
+}
+
+// openArgv 决定用哪个程序打开 p。选择规则与 oxidizer 一致：
+// 编辑器看 $EDITOR / $EDITOR_T，浏览优先花哨实现、退到系统自带。
+func openArgv(mode OpenMode, p string, isDir bool) ([]string, error) {
+	switch mode {
+	case InPager:
+		if isDir {
+			prog := firstProgram("lsd", "exa", "ls")
+			if prog == nil {
+				return nil, errors.New("no directory lister in PATH (lsd, exa, ls)")
+			}
+			return append(prog, "-l", p), nil
+		}
+		prog := firstProgram("bat", "most", "less", "more")
+		if prog == nil {
+			return nil, errors.New("no pager in PATH (bat, most, less, more)")
+		}
+		return append(prog, p), nil
+	case InTermEditor:
+		if isDir {
+			return nil, fmt.Errorf("%s is a directory, not a file", p)
+		}
+		prog := splitProgram(os.Getenv("EDITOR_T"), defaultTerm)
+		if prog == nil {
+			return nil, fmt.Errorf("no terminal editor: set $EDITOR_T or install %s", defaultTerm)
+		}
+		return append(prog, p), nil
+	default:
+		if isDir {
+			return nil, fmt.Errorf("%s is a directory, not a file", p)
+		}
+		prog := splitProgram(os.Getenv("EDITOR"), defaultEditor)
+		if prog == nil {
+			return nil, fmt.Errorf("no editor: set $EDITOR or install %s", defaultEditor)
+		}
+		return append(prog, p), nil
+	}
+}
+
+// lookPath 是为测试留的注入点。分页器与目录列表器按 PATH 挑，
+// 直接查真实 PATH 会让同一用例在这台机器绿、那台机器红。
+var lookPath = exec.LookPath
+
+// firstProgram 返回 PATH 里第一个可用的程序，全都没有时返回 nil。
+func firstProgram(candidates ...string) []string {
+	for _, c := range candidates {
+		if _, err := lookPath(c); err == nil {
+			return []string{c}
+		}
+	}
+	return nil
+}
+
+// splitProgram 拆 "C:\Program Files\app\code.exe" --wait 这类值：
+// 引号内允许空格，其余按空白切分。
+func splitProgram(value, fallback string) []string {
+	if strings.TrimSpace(value) == "" {
+		if _, err := lookPath(fallback); err != nil {
+			return nil
+		}
+		return []string{fallback}
+	}
+	var out []string
+	var cur strings.Builder
+	var quote rune
+	for _, r := range value {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			quote = r
+		case r == ' ' || r == '\t':
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	if len(out) == 0 {
+		return []string{fallback}
+	}
+	return out
 }

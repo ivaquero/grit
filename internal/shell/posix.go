@@ -35,6 +35,19 @@ func (s *posix) Unset(key string) string {
 	return fmt.Sprintf("unset %s", key)
 }
 
+// ExportDefault 用 ${VAR+x} 判「是否已设置」，未设置才赋值。
+// 值走 posixQuote，含空格或引号也不会把生成的语句拆开。
+func (s *posix) ExportDefault(key, value string) string {
+	return fmt.Sprintf("if [[ -z ${%s+x} ]]; then export %s=%s; fi", key, key, posixQuote(value))
+}
+
+func (s *posix) CdIfDir(path string) string {
+	if path == "" {
+		return ""
+	}
+	return fmt.Sprintf("if [ -d %s ]; then cd %s || true; fi", posixQuote(path), posixQuote(path))
+}
+
 func (s *posix) Assoc(name string, pairs [][2]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "if [[ -n ${ZSH_VERSION:-} ]]; then typeset -gA %s; else declare -A %s; fi\n", name, name)
@@ -46,6 +59,15 @@ func (s *posix) Assoc(name string, pairs [][2]string) string {
 
 func (s *posix) Source(path string) string {
 	return fmt.Sprintf(". %s", posixQuote(path))
+}
+
+// Guard 用 command -v 包住一段代码；程序名不合法时原样返回，
+// 宁可不加保护也不要生成一段语法错误的 shell。
+func (s *posix) Guard(program, body string) string {
+	if !safeProgramName(program) || strings.TrimSpace(body) == "" {
+		return body
+	}
+	return fmt.Sprintf("if command -v %s >/dev/null 2>&1; then\n%s\nfi", program, strings.TrimRight(body, "\n"))
 }
 
 func (s *posix) Quote(value string) string { return posixQuote(value) }
@@ -81,6 +103,12 @@ func (s *pwsh) Unset(key string) string {
 	return fmt.Sprintf("Remove-Item Env:%s -ErrorAction SilentlyContinue", key)
 }
 
+// ExportDefault 用 Test-Path Env: 判存在，空字符串也算已设置，
+// 与 posix 侧的 ${VAR+x} 口径一致。
+func (s *pwsh) ExportDefault(key, value string) string {
+	return fmt.Sprintf("if (-not (Test-Path Env:%s)) { $env:%s = %s }", key, key, pwshQuote(value))
+}
+
 func (s *pwsh) Assoc(name string, pairs [][2]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "$Global:%s = @{\n", name)
@@ -93,6 +121,23 @@ func (s *pwsh) Assoc(name string, pairs [][2]string) string {
 
 func (s *pwsh) Source(path string) string {
 	return fmt.Sprintf(". %s", pwshQuote(path))
+}
+
+// Guard 用 Get-Command 包住一段代码，语义与 POSIX 的 command -v 一致。
+func (s *pwsh) Guard(program, body string) string {
+	if !safeProgramName(program) || strings.TrimSpace(body) == "" {
+		return body
+	}
+	return fmt.Sprintf("if (Get-Command %s -ErrorAction SilentlyContinue) {\n%s\n}",
+		program, strings.TrimRight(body, "\n"))
+}
+
+func (s *pwsh) CdIfDir(path string) string {
+	if path == "" {
+		return ""
+	}
+	return fmt.Sprintf("if (Test-Path -Container -LiteralPath %s) { Set-Location %s }",
+		pwshQuote(path), pwshQuote(path))
 }
 
 func (s *pwsh) Quote(value string) string { return pwshQuote(value) }

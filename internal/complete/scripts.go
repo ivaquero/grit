@@ -61,6 +61,13 @@ _grit_complete() {
                 COMPREPLY=( $(compgen -f -- "$cur") )
             fi
             ;;
+        manifest)
+            if (( COMP_CWORD == 2 )); then
+                COMPREPLY=( $(compgen -W "$(grit complete manifest-actions)" -- "$cur") )
+            elif (( COMP_CWORD == 3 )); then
+                COMPREPLY=( $(compgen -W "$(grit complete manifest-tools)" -- "$cur") )
+            fi
+            ;;
         list)
             COMPREPLY=( $(compgen -W "$(grit complete list-targets)" -- "$cur") )
             ;;
@@ -79,7 +86,7 @@ _grit_complete_keys() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     COMPREPLY=( $(compgen -W "$(grit complete keys)" -- "$cur") )
 }
-complete -F _grit_complete_keys epf ipf iif ppgf
+complete -F _grit_complete_keys epf ipf iif ppgf edf tedf brf
 
 _grit_complete_ports() {
     local cur
@@ -142,6 +149,13 @@ _grit_complete() {
                 _files
             fi
             ;;
+        manifest)
+            if (( CURRENT == 3 )); then
+                compadd -- ${(f)"$(grit complete manifest-actions)"}
+            elif (( CURRENT == 4 )); then
+                compadd -- ${(f)"$(grit complete manifest-tools)"}
+            fi
+            ;;
         list)
             compadd -- ${(f)"$(grit complete list-targets)"}
             ;;
@@ -159,7 +173,7 @@ compdef _grit_complete grit 2>/dev/null || true
 _grit_complete_keys() {
     compadd -- ${(f)"$(grit complete keys)"}
 }
-compdef _grit_complete_keys epf ipf iif ppgf 2>/dev/null || true
+compdef _grit_complete_keys epf ipf iif ppgf edf tedf brf 2>/dev/null || true
 
 _grit_complete_ports() {
     compadd -- ${(f)"$(grit complete ports)"}
@@ -202,6 +216,10 @@ Register-ArgumentCompleter -CommandName grit -ScriptBlock {
                 if ($elements.Count -le 3) { $cands = & grit complete run-plugins }
                 elseif ($elements.Count -le 4) { $cands = & grit complete run-actions $elements[2].Value }
             }
+            'manifest' {
+                if ($elements.Count -le 3) { $cands = & grit complete manifest-actions }
+                elseif ($elements.Count -le 4) { $cands = & grit complete manifest-tools }
+            }
             'list' { $cands = & grit complete list-targets }
             'completion' { $cands = @('--shell') + (& grit complete shells) }
         }
@@ -212,7 +230,7 @@ Register-ArgumentCompleter -CommandName grit -ScriptBlock {
     }
 }
 
-Register-ArgumentCompleter -CommandName epf, ipf, iif, ppgf -ScriptBlock {
+Register-ArgumentCompleter -CommandName epf, ipf, iif, ppgf, edf, tedf, brf -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     (& grit complete keys) | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
         [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)

@@ -23,12 +23,16 @@ type Config struct {
 	OxideFolder    string `toml:"oxide_folder,omitempty"`
 	OxideFolderWin string `toml:"oxide_folder_win,omitempty"`
 
-	// 以下字段运行期不被读取，仅为 `grit migrate` 从旧 custom.json 无损搬运而保留。
-	// 新配置不要依赖它们生效。
+	// DownloadFolder / StartupFolder 由 grit init 导出为 GRIT_DOWNLOAD
+	// 并在集成末尾生成一条 cd；OxideFolderWin 只在 Windows 目标 shell 下生效。
 	DownloadFolder string `toml:"download_folder,omitempty"`
 	StartupFolder  string `toml:"startup_folder,omitempty"`
 
-	Oxides          map[string]string `toml:"oxides,omitempty"`
+	Oxides map[string]string `toml:"oxides,omitempty"`
+	// Elements 覆盖 registry.toml 里的路径，用于同一份配置在多种安装布局下
+	// 都要可用的场景（VS Code portable / scoop persist 之类）。
+	// 值支持 registry 用的同一套记号；写成空串表示在本机禁用该 element。
+	Elements        map[string]string `toml:"elements,omitempty"`
 	PluginsLoad     []string          `toml:"plugins_load,omitempty"`
 	PluginsPlus     map[string]string `toml:"plugins_plus,omitempty"`
 	PluginsLoadPlus []string          `toml:"plugins_load_plus,omitempty"`
@@ -68,12 +72,25 @@ func (c *Config) init() {
 	if c.Oxides == nil {
 		c.Oxides = map[string]string{}
 	}
+	if c.Elements == nil {
+		c.Elements = map[string]string{}
+	}
 	if c.PluginsPlus == nil {
 		c.PluginsPlus = map[string]string{}
 	}
 	if c.ProxyPorts == nil {
 		c.ProxyPorts = map[string]int{}
 	}
+}
+
+// ElementOverride 返回用户对本机 element 路径的覆盖。
+// 第二个返回值为 false 表示未覆盖，应沿用 registry 的声明。
+func (c *Config) ElementOverride(key string) (string, bool) {
+	if c == nil || c.Elements == nil {
+		return "", false
+	}
+	v, ok := c.Elements[key]
+	return v, ok
 }
 
 // BackupRoot 返回备份根目录（未展开）。Windows 上优先用 oxide_folder_win。

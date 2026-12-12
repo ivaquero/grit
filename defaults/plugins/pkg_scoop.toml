@@ -1,6 +1,7 @@
 name = "scoop"
 abbr = "s"
 requires = "scoop"
+os = "windows"
 
 [actions]
 is = "scoop install {0}"
@@ -10,4 +11,37 @@ ups = "scoop update *"
 ls = "scoop list"
 sc = "scoop search {0}"
 if = "scoop info {0}"
-cl = "scoop cleanup *"
+cl = "scoop cleanup * --cache"
+
+# 重装同一个包：{0} 出现两次，两次都收到同一组参数。
+# 含 {0} 且后面还有内容的模板由 shell 包渲染成函数（`sris() { ...; }`），
+# 不是 alias，所以分号两侧都能拿到 "$@"。
+ris = "scoop uninstall {0}; scoop install {0}"
+
+# 元信息与健康检查
+dp = "scoop depends {0}"
+ck = "scoop checkup"
+st = "scoop status"
+
+# 下载加速开关（aria2）
+at = "scoop config aria2-enabled true"
+af = "scoop config aria2-enabled false"
+
+# 冻结 / 解冻：hold 之后 scoop update 会跳过该包
+pn = "scoop hold {0}"
+pnr = "scoop unhold {0}"
+
+# bucket 扩展
+xa = "scoop bucket add {0}"
+xrm = "scoop bucket rm {0}"
+xls = "scoop bucket list"
+
+# manifest 相关
+ii = "scoop create {0}"
+ca = "scoop cat {0}"
+
+# 有意不做，理由见 PARITY-AUDIT.md 9.9：
+#   sup / scl 的「无参数走 --all、有参数走指名」需要调用期数参数个数，
+#     静态模板做不到；这条能力已由 up（全量）与 cl（指名清缓存）分别覆盖。
+#   oxidizer 的 `Remove-Item alias:sls` 只是给 PowerShell 内置别名让路，
+#     grit 的命令名由 registry 统一拼装，不存在需要就地删别人别名的场景。

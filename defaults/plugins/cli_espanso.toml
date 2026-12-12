@@ -1,0 +1,20 @@
+name = "cli_espanso"
+# espanso
+abbr = "es"
+requires = "espansod"
+
+# oxidizer 的 esup 不带参数时遍历 `espansod package list` 逐个更新，
+# 这里保留单包形式；批量更新交给 `espansod package update` 自身。
+# esa（在 match/ 下新建空配置）不再复刻：等价做法是给 [oxides] 注册
+# esx_ 目录后用 grit file 系列命令，避免在临时目录里猜文件位置。
+[actions]
+h = "espansod help {0}"
+is = "espansod package install {0}"
+us = "espansod package uninstall {0}"
+ls = "espansod package list"
+up = "espansod package update {0}"
+ed = "espansod edit {0}"
+s = "espansod start"
+r = "espansod restart"
+st = "espansod status"
+q = "espansod stop"

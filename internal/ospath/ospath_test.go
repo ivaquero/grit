@@ -90,3 +90,50 @@ func TestWithinCaseInsensitiveOnWindows(t *testing.T) {
 		t.Fatalf("Within(%q, %q) = false, want true", base, target)
 	}
 }
+
+// {conf} 必须换成配置根：registry 里的 ox 元素（custom.toml 自己）只能这样表达。
+func TestConfRootToken(t *testing.T) {
+	got := Conf("{conf}/custom.toml", "/etc/grit", false)
+	if got != "/etc/grit/custom.toml" {
+		t.Fatalf("got %q", got)
+	}
+	// 根目录未知时整条路径作废，不能生成 "/custom.toml" 这种指向根的路径。
+	if got := Conf("{conf}/custom.toml", "", false); got != "" {
+		t.Fatalf("empty root must void the path, got %q", got)
+	}
+}
+
+// ${VAR} 用于 %LOCALAPPDATA% 这类系统位置。未设置时宁可少一个 element，
+// 也不能写出 "/Packages/Microsoft.…/settings.json" 这种看起来合法的半截路径。
+func TestConfEnvToken(t *testing.T) {
+	t.Setenv("GRIT_TEST_LOCAL", filepath.Join(string(filepath.Separator), "tmp", "appdata"))
+	got := Conf("${GRIT_TEST_LOCAL}/zoxide/db.zo", "", false)
+	if got != "/tmp/appdata/zoxide/db.zo" {
+		t.Fatalf("got %q", got)
+	}
+
+	t.Setenv("GRIT_TEST_MISSING", "")
+	if got := Conf("${GRIT_TEST_MISSING}/x", "", false); got != "" {
+		t.Fatalf("unset variable must void the path, got %q", got)
+	}
+	// 花括号不闭合 / 变量名非法同样作废，而不是把 "${" 留在路径里。
+	if got := Conf("${BROKEN/x", "", false); got != "" {
+		t.Fatalf("unterminated token must void the path, got %q", got)
+	}
+	if got := Conf("${A;rm -rf}/x", "", false); got != "" {
+		t.Fatalf("illegal variable name must void the path, got %q", got)
+	}
+}
+
+func TestConfPlainPathsUnaffected(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	if got := Conf("~/x", "/ignored", false); got != filepath.ToSlash(home)+"/x" {
+		t.Fatalf("got %q", got)
+	}
+	if got := Conf("", "/ignored", false); got != "" {
+		t.Fatalf("got %q", got)
+	}
+}

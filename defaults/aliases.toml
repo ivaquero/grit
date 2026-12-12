@@ -1,4 +1,6 @@
 # 纯转发别名：没有逻辑、没有平台分支，一份声明生成所有 shell 的语法。
+# os 字段留空表示全平台；需要限定时只认 windows / linux / darwin 等
+# runtime.GOOS 的真实取值，写错（例如 all）会在加载期被拒绝，不会静默丢命令。
 # 新增一条别名 = 加一个 [[alias]] 块，不需要碰任何 .sh / .ps1。
 
 [[alias]]
@@ -68,3 +70,189 @@ cmd = "grit file catalyze"
 [[alias]]
 name = "ppgf"
 cmd = "grit file propagate"
+
+# 按 key 编辑 / 浏览 / 查看配置，对应 oxidizer 的 edf / tedf / brf。
+# -t 走 EDITOR_T（终端编辑器），否则走 EDITOR（GUI）。
+
+[[alias]]
+name = "edf"
+cmd = "grit file edit"
+
+[[alias]]
+name = "tedf"
+cmd = "grit file edit -t"
+
+[[alias]]
+name = "brf"
+cmd = "grit file browse"
+
+# 查询面，对应 oxidizer 的 lsox / lsoxp / lsoxsys / lsoxbk。
+
+[[alias]]
+name = "lsox"
+cmd = "grit list oxygen"
+
+[[alias]]
+name = "lsoxp"
+cmd = "grit list plugins"
+
+[[alias]]
+name = "lsoxsys"
+cmd = "grit list elements"
+
+[[alias]]
+name = "lsoxbk"
+cmd = "grit list oxides"
+
+# 清单类命令只有 bitwarden 是纯转发（bw import / bw export），
+# 其余 back_* / up_* / clean_* 由 defaults/manifest.toml 自动生成。
+
+[[alias]]
+name = "up_bitwarden"
+cmd = "bw import {0}"
+
+[[alias]]
+name = "back_bitwarden"
+cmd = "bw export {0}"
+
+# 启动期环境变量：只补默认值，用户自己设过的一律不动。
+# edf / tedf 依赖这两项决定用哪个编辑器。
+
+[[export]]
+key = "EDITOR"
+value = "code"
+
+[[export]]
+key = "EDITOR_T"
+value = "vi"
+
+# 目录与查看的小工具。oxidizer 的 own（sudo chown -R $(whoami)）与
+# zz（cd -）只有 POSIX 形态，一份模板表达不了两种语法，因此没有对应项。
+
+[[alias]]
+name = ".."
+cmd = "cd .."
+
+[[alias]]
+name = "..."
+cmd = "cd ../.."
+
+[[alias]]
+name = "~"
+cmd = "cd ~"
+
+[[alias]]
+name = "c"
+cmd = "clear"
+
+[[alias]]
+name = "e"
+cmd = "echo"
+
+[[alias]]
+name = "rr"
+cmd = "rm -r"
+
+[[alias]]
+name = "du"
+cmd = "dust"
+
+# --- pandoc 文档转换（对应 oxidizer 的 pdlsi / pdlso）---
+# 输入输出都是位置参数，模板里没有 {0}，别名自动把参数追加到末尾。
+[[alias]]
+name = "pdlsi"
+cmd = "pandoc -s --self-contained"
+
+[[alias]]
+name = "pdlso"
+cmd = "pandoc -o"
+
+# --- 文件摘要（对应 oxidizer 依赖 coreutils 的 md5sum.exe 一族）---
+# 计算逻辑在 Go 侧（internal/digest），bash / zsh / pwsh 与三个平台输出一致；
+# 算法名固定在别名里，文件参数自动追加。
+[[alias]]
+name = "md5"
+cmd = "grit hash md5"
+
+[[alias]]
+name = "sha1"
+cmd = "grit hash sha1"
+
+[[alias]]
+name = "sha2"
+cmd = "grit hash sha256"
+
+[[alias]]
+name = "sha5"
+cmd = "grit hash sha512"
+
+# --- 当前 shell 配置的加载耗时（对应 oxidizer 的 tt）---
+# 具体命令由 grit bench 按目标 shell 现算（bash 系 source rc 文件，
+# pwsh source $PROFILE），别名本身与 shell 无关。
+[[alias]]
+name = "tt"
+cmd = "grit bench"
+
+# --- Windows 系统动作（os = "windows"，非 Windows 上不生成）---
+# 门控发生在生成期（runtime.GOOS），与 [convert].os 同口径：这类命令在
+# bash / pwsh 里都不是内建，跨平台生成只会留下坏命令。
+# 需要 PowerShell cmdlet 的一律包成 `powershell -NoProfile -Command "..."`，
+# 因为同一份声明要同时喂给 bash 与 pwsh：直接写 rm -rfv 在 pwsh 不是合法参数集，
+# 直接写 $env: 变量在 bash 里会被展开成空串。下面的命令串刻意不含 $，
+# 需要用户目录时用 .NET API 现取。
+[[alias]]
+name = "open"
+cmd = 'explorer'
+os = "windows"
+
+[[alias]]
+name = "hide"
+cmd = 'attrib +h'
+os = "windows"
+
+[[alias]]
+name = "clean"
+cmd = 'powershell -NoProfile -Command "Clear-RecycleBin -Confirm"'
+os = "windows"
+
+[[alias]]
+name = "wcl"
+cmd = '''powershell -NoProfile -Command "Remove-Item -Recurse -Force (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp\WinGet')"'''
+os = "windows"
+
+[[alias]]
+name = "reset_msstore"
+cmd = '''powershell -NoProfile -Command "Set-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings' -Name SecureProtocols -Value 0x2080 -PropertyType DWord -Force; Set-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -Value 0 -Force"'''
+os = "windows"
+
+# --- 配置文件的备份 / 还原 / 重新生成（对应 oxidizer 的 oxf / rdf / clzf）---
+# 原版的三个函数是「按 element key 循环 cp」，与 grit file 的入参完全同形，
+# 因此直接指向子命令而不是复刻 shell 逻辑。
+[[alias]]
+name = "oxf"
+cmd = "grit file backup"
+
+[[alias]]
+name = "rdf"
+cmd = "grit file restore"
+
+[[alias]]
+name = "clzf"
+cmd = "grit file catalyze"
+
+# --- 把文件所有权收回当前用户 ---
+# sudo + chown + whoami 的组合在 Windows 上没有对应物，所以只给 unix 两端。
+# 同名两条是允许的：os 限定互不重叠，任一台机器只会生成一条。
+[[alias]]
+name = "own"
+cmd = "sudo chown -R $(whoami)"
+os = "linux"
+
+[[alias]]
+name = "own"
+cmd = "sudo chown -R $(whoami)"
+os = "darwin"
+
+# 有意不做，理由见 PARITY-AUDIT.md 9.9：
+#   zz（cd -）——PowerShell 没有 `cd -`，一份声明在两种 shell 下不同义；
+#   esa——等价做法见 cli_espanso.toml 的注释，避免在临时目录里猜文件位置。

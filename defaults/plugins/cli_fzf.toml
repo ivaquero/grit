@@ -1,0 +1,15 @@
+name = "cli_fzf"
+# fzf 模糊查找
+abbr = "fz"
+requires = "fzf"
+
+# 同 starship：只提供启动集成，不额外造命令。
+# bash 的 Ctrl+T / Ctrl-R 绑定由 `fzf --bash` 负责，zsh 用 `fzf --zsh`
+# （比原版 `source <(fzf --zsh)` 之外再手工调 bindkey 更省事）。
+[init]
+bash = 'eval "$(fzf --bash)"'
+zsh = 'source <(fzf --zsh)'
+# pwsh 刻意不给集成片段：fzf 0.75 的 --help 里 SHELL INTEGRATION 只有
+# --bash / --zsh / --fish / --nushell，没有 --powershell，写上去每次开 shell
+# 都会报 unknown option（实测）。PowerShell 侧的 Ctrl+R / Ctrl+T 由第三方
+# PSFzf 模块提供，那是另一个依赖，不由 grit 代为安装。

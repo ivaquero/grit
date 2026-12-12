@@ -1,0 +1,14 @@
+name = "utils_shell"
+# 必须由父 shell 执行的会话动作（无法用 alias 表达）
+abbr = "ux"
+
+[state]
+# frf：重载当前 shell 的配置文件。走 eval 通道是因为 source 必须发生在父
+# shell，子进程里 source 完就丢了。
+frf = "{self} shell profile"
+
+# ccc：清空当前 shell 的命令历史。同样必须在父 shell 执行；具体写哪几条
+# 由 `grit shell history` 按目标 shell 决定（bash 用 history -c；zsh 的
+# history 就是 fc、不吃 -c，改用清文件后 fc -R 重载；PowerShell 还要删
+# PSReadLine 落盘的 ConsoleHost_history.txt，只 Clear-History 清不掉那份）。
+ccc = "{self} shell history"

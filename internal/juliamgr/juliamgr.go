@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/ivaquero/grit/internal/custom"
+	"github.com/ivaquero/grit/internal/manifest"
 	"github.com/ivaquero/grit/internal/ospath"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -338,4 +339,91 @@ func CheckMaturity(spec string) (Maturity, error) {
 		}
 	}
 	return m, nil
+}
+
+// Manifest 执行 julia 环境的清单三件套，供 grit manifest 委派。
+//
+// 之所以要走 Go 而不是模板：julia 的「已装列表」是 Project.toml 的 [deps]，
+// 读它需要理解 TOML，反向清理需要集合差集，两者都没法用一条命令行表达。
+// 与 conda / brew 的 leaves 语义对齐——只算直接依赖，不碰传递依赖。
+func Manifest(verb, slot, file string, cu *custom.Config, isWin bool, out, errw io.Writer, dry bool) error {
+	spec, err := Resolve(slot, cu, isWin)
+	if err != nil {
+		return err
+	}
+	// 默认槽位落回当前版本的共享环境，与 oxidizer 的 base 对应。
+	if slot == manifest.DefaultSlot || slot == manifest.DefaultEnv {
+		spec, err = defaultSpec()
+		if err != nil {
+			return err
+		}
+	}
+
+	switch verb {
+	case manifest.Backup:
+		pkgs, err := Leaves(spec)
+		if err != nil {
+			return err
+		}
+		if len(pkgs) == 0 {
+			return fmt.Errorf("no direct dependencies in %s; %s left untouched", spec, file)
+		}
+		if dry {
+			fmt.Fprintf(out, "# %d entries -> %s\n%s\n", len(pkgs), file, strings.Join(pkgs, "\n"))
+			return nil
+		}
+		if err := manifest.WriteList(file, pkgs); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote %d entries to %s\n", len(pkgs), file)
+		return nil
+
+	case manifest.Apply:
+		pkgs, err := manifest.ReadList(file)
+		if err != nil {
+			return err
+		}
+		if len(pkgs) == 0 {
+			return fmt.Errorf("%s is empty: nothing to install", file)
+		}
+		if dry {
+			expr, err := PkgExpr(OpAdd, pkgs)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "julia --project=%s -e %s\n", spec, expr)
+			return nil
+		}
+		return RunPackage(OpAdd, pkgs, Options{Spec: spec, Out: out, Err: errw, Stdin: os.Stdin})
+
+	case manifest.Clean:
+		keep, err := manifest.ReadList(file)
+		if err != nil {
+			return fmt.Errorf("cannot read the kept list: %w", err)
+		}
+		current, err := Leaves(spec)
+		if err != nil {
+			return err
+		}
+		set := make(map[string]bool, len(keep))
+		for _, k := range keep {
+			set[k] = true
+		}
+		var doomed []string
+		for _, c := range current {
+			if !set[c] {
+				doomed = append(doomed, c)
+			}
+		}
+		if len(doomed) == 0 {
+			fmt.Fprintln(out, "nothing to remove")
+			return nil
+		}
+		fmt.Fprintf(out, "removing %d package(s) missing from %s\n", len(doomed), filepath.Base(file))
+		if dry {
+			return nil
+		}
+		return RunPackage(OpRm, doomed, Options{Spec: spec, Out: out, Err: errw, Stdin: os.Stdin})
+	}
+	return fmt.Errorf("unknown manifest action %q", verb)
 }

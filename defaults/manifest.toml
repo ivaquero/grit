@@ -1,0 +1,80 @@
+# 软件清单的备份 / 还原 / 清理，对应 oxidizer 的 back_* / up_* / clean_*。
+#
+# 配置文件走 defaults + [oxides]，这里管的是「装了什么」那张列表——
+# 两者合起来才能复现一台机器。命令名由 tool / stem 自动生成：
+#
+#   back_<stem> → grit manifest backup <tool> [slot]
+#   up_<stem>   → grit manifest apply   <tool> [slot]
+#   clean_<stem>→ grit manifest clean   <tool> [slot]   （仅 clean = true）
+#
+# 模板占位符：{file} 清单文件绝对路径 · {slot} 槽位（缺省 b）
+# {env} 槽位展开后的真实环境名 · {list} 全部包名 · {pkg} 单个包名。
+# dump 里出现 {file} 时由工具自己写文件，否则捕获标准输出后由 grit 落盘。
+# filter / drop / format 只在落盘前整理列表；verbatim = true 表示
+# 工具的输出本身就是清单格式，原样读写、不做提取。
+#
+# tool 必须是 defaults/plugins 里的插件名，因此 requires 与
+# `grit init --only-installed` 会自动接管这些命令的可用性判断。
+
+[[manifest]]
+tool = "scoop"
+stem = "scoop"
+file = "bks"
+# verbatim：`scoop export --config` 的 JSON 本身就是清单，`scoop import` 连 bucket 一起恢复。
+# 按行提取包名再 `scoop install` 会丢掉 bucket 信息，因此这里原样落盘。
+verbatim = true
+dump = "scoop export --config"
+apply = "scoop import {file}"
+
+[[manifest]]
+tool = "conda"
+stem = "conda"
+file = "bkce{slot}"
+slot = true
+clean = true
+dump = "conda-tree -n {env} leaves"
+leaves = "conda-tree -n {env} leaves"
+apply = "conda install {list}"
+remove = "conda remove -n {env} {pkg} --quiet --yes"
+
+[[manifest]]
+tool = "julia"
+stem = "julia"
+file = "bkjl{slot}"
+slot = true
+clean = true
+runner = "julia"
+
+[[manifest]]
+tool = "npm"
+stem = "node"
+file = "bknjx"
+dump = "npm ls -g --depth 0 --json"
+format = "json-deps"
+apply = "npm install -g {list} --force"
+
+[[manifest]]
+tool = "tlmgr"
+stem = "texlive"
+file = "bktlx"
+dump = "tlmgr list --only-installed"
+# 只留 collection 包，且排除 basic——终端里还混有 rds 提示行，正则顺手滤掉。
+filter = "(collection-[0-9A-Za-z]+)"
+drop = "basic|rds"
+apply = "tlmgr install {list}"
+
+[[manifest]]
+tool = "vscode"
+stem = "vscode"
+file = "bkvsx"
+dump = "code --list-extensions"
+apply = "code --install-extension {pkg}"
+
+[[manifest]]
+tool = "winget"
+stem = "winget"
+file = "bkwx"
+# -s winget 只导出可信 winget 源的包，与 oxidizer 一致：
+# 不带它会把 store / msstore 来源一并写进清单，换机器时多半装不回来。
+dump = "winget export -s winget -o {file}"
+apply = "winget import -i {file}"

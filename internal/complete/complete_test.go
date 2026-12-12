@@ -165,7 +165,7 @@ func TestSubcommandsCoverNewCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"run", "doctor"} {
+	for _, want := range []string{"run", "doctor", "hash", "bench"} {
 		if !slices.Contains(got, want) {
 			t.Fatalf("missing subcommand %q", want)
 		}
@@ -205,5 +205,37 @@ func TestScripts(t *testing.T) {
 	}
 	if _, err := Script("fish"); err == nil {
 		t.Fatal("expected an error for an unsupported shell")
+	}
+}
+
+// 含环境槽位的动作在 grit init 里生成的别名是 `grit run <plugin> <key> {0}`，
+// 补全的两层都必须跟着这条生成规则走，否则 TAB 列不出真实可用的入口。
+func TestCandidatesRunCoversEnvActions(t *testing.T) {
+	cfg := &config.Config{
+		Order: []string{"conda", "zoxide"},
+		Plugins: map[string]*config.Plugin{
+			"conda": {Name: "conda", Abbr: "c", Actions: map[string]string{
+				"ls": "{backend} list {envarg}",
+				"is": "{backend} install {0}",
+			}},
+			"zoxide": {Name: "zoxide", Abbr: "z", Actions: map[string]string{"is": "zoxide add {0}"}},
+		},
+	}
+
+	plugins, err := Candidates("run-plugins", cfg, &custom.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// zoxide 只有普通转发模板，alias 直接写死命令行，不该出现在 run 列表里。
+	if len(plugins) != 1 || plugins[0] != "conda" {
+		t.Fatalf("run-plugins: got %v", plugins)
+	}
+
+	acts, err := Candidates("run-actions", cfg, &custom.Config{}, "conda")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acts) != 2 || acts[0] != "is" || acts[1] != "ls" {
+		t.Fatalf("run-actions: got %v", acts)
 	}
 }

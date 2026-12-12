@@ -1,0 +1,21 @@
+name = "cli_bitwarden"
+# bitwarden-cli
+abbr = "bw"
+requires = "bw"
+
+# 纯转发：模板即命令，不再需要插件脚本。
+# oxidizer 的 bwsc 用 -u/-p/-n 旗标区分取哪个字段，这里拆成 bwsc/bwsu/bwsp/bwsn：
+# 命令行可直接补全，也躲开「旗标必须紧跟子命令」的顺序坑。
+[actions]
+h = "bw --help {0}"
+st = "bw status --pretty"
+up = "bw update {0}"
+ls = "bw list {0}"
+a = "bw create item {0}"
+rm = "bw delete item {0}"
+e = "bw edit item {0}"
+cf = "bw config {0}"
+sc = "bw get item {0} --pretty"
+su = "bw get username {0}"
+sp = "bw get password {0}"
+sn = "bw get notes {0}"

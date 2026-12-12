@@ -170,3 +170,62 @@ func TestSplitArg(t *testing.T) {
 		}
 	}
 }
+
+// EDITOR 这类变量用户多半自己配过，生成的是「未设置才赋默认值」的判断，
+// 而不是无条件覆盖。
+func TestExportDefault(t *testing.T) {
+	posix, _ := Get("bash")
+	got := posix.ExportDefault("EDITOR", "code")
+	if !strings.Contains(got, "${EDITOR+x}") || !strings.Contains(got, `export EDITOR='code'`) {
+		t.Fatalf("posix export-default: %q", got)
+	}
+	// 值里的空格与引号必须整体被引用，否则 fi 之前就是语法错误。
+	if got := posix.ExportDefault("PAGER", "less -R"); !strings.Contains(got, `='less -R'`) {
+		t.Fatalf("value must be quoted as one word: %q", got)
+	}
+
+	pw, _ := Get("pwsh")
+	if got := pw.ExportDefault("EDITOR", "code"); !strings.Contains(got, "Test-Path Env:EDITOR") {
+		t.Fatalf("pwsh export-default: %q", got)
+	}
+}
+
+// 第三方工具的 eval 片段要在父 shell 执行；没装 zoxide 的机器
+// 不应该每次开 shell 都报错，所以生成时必须套存在性判断。
+func TestGuard(t *testing.T) {
+	posix, _ := Get("bash")
+	got := posix.Guard("zoxide", `eval "$(zoxide init bash)"`)
+	if !strings.HasPrefix(got, "if command -v zoxide >/dev/null 2>&1; then") ||
+		!strings.HasSuffix(got, "\nfi") {
+		t.Fatalf("posix guard: %q", got)
+	}
+
+	pw, _ := Get("pwsh")
+	if got := pw.Guard("starship", "Invoke-Expression (&starship init powershell)"); !strings.HasPrefix(got, "if (Get-Command starship -ErrorAction SilentlyContinue) {") {
+		t.Fatalf("pwsh guard: %q", got)
+	}
+
+	// requires 写成路径或带元字符时不套保护：宁可裸放片段，也不能把它拼进判断语句。
+	if got := posix.Guard("/usr/bin/zoxide; rm -rf /", "body"); got != "body" {
+		t.Fatalf("unsafe program name must fall through: %q", got)
+	}
+	if got := posix.Guard("", "body"); got != "body" {
+		t.Fatalf("empty program must return the body: %q", got)
+	}
+}
+
+func TestCdIfDir(t *testing.T) {
+	posix, _ := Get("bash")
+	got := posix.CdIfDir("/path/to file")
+	if !strings.Contains(got, "[ -d '/path/to file' ]") || !strings.Contains(got, "cd '/path/to file'") {
+		t.Fatalf("posix cd-if-dir: %q", got)
+	}
+	if got := posix.CdIfDir(""); got != "" {
+		t.Fatalf("empty path must emit nothing: %q", got)
+	}
+
+	pw, _ := Get("pwsh")
+	if got := pw.CdIfDir("C:\\work"); !strings.Contains(got, "Test-Path -Container -LiteralPath 'C:\\work'") {
+		t.Fatalf("pwsh cd-if-dir: %q", got)
+	}
+}

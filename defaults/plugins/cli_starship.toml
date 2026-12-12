@@ -1,0 +1,20 @@
+name = "cli_starship"
+# starship 提示符
+abbr = "ss"
+requires = "starship"
+
+# 只有启动集成，没有子命令：starship 自带完整 CLI。
+# 配置文件位置与 registry.toml 的 element ss 对齐。
+[init]
+bash = '''
+if [[ -z ${STARSHIP_CONFIG+x} ]]; then export STARSHIP_CONFIG="$HOME/.config/starship.toml"; fi
+eval "$(starship init bash)"
+'''
+zsh = '''
+if [[ -z ${STARSHIP_CONFIG+x} ]]; then export STARSHIP_CONFIG="$HOME/.config/starship.toml"; fi
+eval "$(starship init zsh)"
+'''
+pwsh = '''
+if (-not (Test-Path Env:STARSHIP_CONFIG)) { $env:STARSHIP_CONFIG = "$HOME/.config/starship.toml" }
+Invoke-Expression (&starship init powershell)
+'''

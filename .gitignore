@@ -6,7 +6,8 @@ dist
 grit
 custom.toml
 
-.tmp-conv
+.*tmp*
 .workbuddy
+*build*
 
 out.*

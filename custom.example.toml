@@ -15,6 +15,17 @@ bkg = "shell/.gitconfig"
 bkvi = "shell/.vimrc"
 bkwz = "unix/wezterm.lua"
 bkss = "projects/starship.toml"
+# 软件清单族的键由 defaults/manifest.toml 引用，写在这里即可改存放位置。
+bks = "windows/scoop-export.json"
+bkce = "conda/env-"          # 槽位工具用前缀，实际文件为 bkce + 槽位，如 conda/env-k.txt
+bkwx = "win/Wingetfile.json"
+
+# element 路径覆盖：只在与默认布局不同的机器上需要。
+# 键是 registry.toml 里的 element key，值支持 ~/.{conf}/${VAR} 三种记号；
+# 写成空串表示本机禁用该 element（例如没有装 VS Code 却想保留其它键）。
+[elements]
+# vs = "${APPDATA}/Code/User/settings.json"
+# dr = "~/.docker/custom.json"
 
 # 代理端口别名：pxy c 等价于 pxy 7890。
 [proxy_ports]
@@ -22,11 +33,15 @@ c = 7890
 m = 7898
 v = 1080
 
-# Julia 环境别名：把短名映射到环境目录，jleat / jeq 会展开。
-# 注意：conda 的 ceat 直接用 conda 原生环境名（如 ceat kaggle），不经 grit 展开，
-# 因此没有 env.conda 这张表。
+# 环境别名：[env.<tool>] 把单字母槽位展开成工具认得的真实环境名。
+# julia 的值是环境目录，conda 的值是 conda 环境名；
+# grit manifest backup conda k 会据此导出到 bkcek 并作用于名为 kaggle 的环境，
+# 未在表里出现的槽位原样传给工具。
 [env.julia]
 t = "Documents/GitHub/blog-julia/pluto-deployment-environment"
+
+[env.conda]
+k = "kaggle"
 
 # Windows 专用覆盖，与 oxide_folder_win 同一套约定。
 [env.julia_win]
