@@ -86,20 +86,22 @@ flowchart LR
 ├── internal/vscode/             VS Code 缓存定位与清理
 ├── .goreleaser.yaml            发布配置：六目标 / 归档 / checksum / changelog
 ├── .github/workflows/          ci.yml（测试 + snapshot 构建）、release.yml（tag 发布）
-├── install.sh / install.ps1     二进制安装器
+├── .github/dependabot.yml      依赖与 Action 的版本升级 PR（每周日，限量 5）
+├── install.sh / install.ps1     二进制安装器（--bootstrap / -Bootstrap 顺带写 rc 与 PATH）
+├── docs/                        参考手册：README / commands / plugins / services / systems
 └── defaults/
     ├── aliases.toml             L1 别名（含 L2 的短名）与 [[export]]
     ├── registry.toml            GRIT_ELEMENT 平台路径
     ├── manifest.toml            软件清单族：每个工具的导出 / 装回 / 清理模板
     ├── oxygen.toml              catalyze 的默认模板表
     ├── convert.toml             格式转换规则
-    ├── files/                   模板本体：gitconfig / condarc / gitignore / wezterm.lua
+    ├── files/                   模板本体：.gitconfig / .condarc / .gitignore / wezterm.lua
     └── plugins/*.toml           包管理器与工具的能力矩阵（含 [init] 集成片段）
 ```
 
 测试与被测包同目录（Go 惯例），`xxx_test.go` 可以直接验证未导出实现。跨包复用的路径逻辑集中在 `ospath`：`Join`（按目标 shell 风格拼接）与 `Within`（路径包含判断），`filemgr` 与 `vscode` 共用，不再各自实现一份。
 
-`defaults/` 通过 `//go:embed` 编进二进制，`grit` 因此可独立分发。
+`defaults/` 通过 `//go:embed` 编进二进制，`grit` 因此可独立分发。模板那条 pattern 写成 `all:defaults/files`：带通配符的 `defaults/files/*` 其实也能收录点号文件（实测两种写法收录相同），用 `all:` 是为了以后往这个目录加子目录时不踩 Go 的点号排除规则。真正要紧的是 `oxygen.toml` 里的路径必须和目录里的实际文件名完全一致，差一个前导点 `grit doctor` 就会报 `template ... is not embedded`。
 
 ## 四张表
 
@@ -115,7 +117,7 @@ L2 的全部逻辑就是这四张表之间怎么配对。键带各自前缀，�
 - `element` 来自 `registry.toml`（真实配置路径，平台相关）。路径里可用两种记号：`{conf}` 展开成本次 `init` 使用的配置目录，`${NAME}` 展开成环境变量；任一记号解不开时该 element 整条不导出，避免生成半截路径。`custom.toml` 的 `[elements]` 可按 key 覆盖 registry（应对 VS Code portable / scoop persist 之类的多安装布局），覆盖成空串表示本机禁用。
 - `oxides` 来自 `custom.toml`（备份相对路径）
 
-- `oxygen` 来自 `oxygen.toml`（默认模板，key 同样是 `gr` + element key）。路径必须落在 `defaults/files/` 里，因为模板是 `//go:embed` 进二进制的——二进制脱离仓库也能 catalyze。出厂带四份：`gitconfig` / `condarc` / `gitignore` / `wezterm.lua`。
+- `oxygen` 来自 `oxygen.toml`（默认模板，key 同样是 `gr` + element key）。路径必须落在 `defaults/files/` 里，因为模板是 `//go:embed` 进二进制的——二进制脱离仓库也能 catalyze。出厂带四份：`.gitconfig` / `.condarc` / `.gitignore` / `wezterm.lua`，前三份保留点号名，与 oxidizer 的 `defaults/` 一致。
 - 备份根来自 `custom.toml` 的 `oxide_folder` / `oxide_folder_win`
 
 ```mermaid
@@ -458,11 +460,11 @@ grit init --shell pwsh | Out-String | Invoke-Expression
 | 交叉编译 | `goreleaser release --snapshot` 复现六目标，归档名 `grit_<ver>_<os>_<arch>`；tar 内为 `grit`，zip 内为 `grit.exe` |
 | 发布配置 | `goreleaser check` 通过（v2.18.3）；`sha256sums.txt` 为 `<hash>  <name>`，与 release workflow 的解析一致 |
 | 版本注入 | 归档内 `grit.exe version` 输出 `grit 0.0.1-next`，与 snapshot 版本一致 |
-| 默认模板 | `defaults/files/` 四份（gitconfig / condarc / gitignore / wezterm.lua）在隔离 `HOME` 下 catalyze 后与内嵌模板逐字节一致；`grit list oxygen` 回显 4 条；`grit doctor` 四条 `gr*` 全 `ok` |
+| 默认模板 | `defaults/files/` 四份（`.gitconfig` / `.condarc` / `.gitignore` / `wezterm.lua`）在隔离 `GRIT` + `HOME` 下 catalyze 到 `~/.gitconfig`、`~/.condarc`、`~/.config/git/ignore`、`~/.wezterm.lua`，四份与源模板 SHA256 逐一相同、CR 均为 0（2448 / 5787 / 1587 / 9833 字节）。**内容是本仓库自己写的**，不再取自 oxidizer（详见 PARITY-AUDIT 9.12）。校验：`git config --file` 解析 `.gitconfig` 得 58 条 / 31 个别名；`conda config --file` 读 `.condarc` 退出码 0；`wezterm.lua` 通过 Lua 语法解析；`grit list oxygen` 回显 4 条；`grit doctor` 四条 `gr*` 全 `ok` |
 | 独立分发 | 二进制脱离仓库可 `propagate`：模板来自内嵌 FS，内容与仓库模板一致 |
-| 安装脚本 | `sh -n` 与 `Parser::ParseFile` 均通过；`--bootstrap` / `-Bootstrap` 实测：首次写入 rc、第二次报「已有…未重复写入」且不产生第二行，BINDIR 不在 PATH 时同批追加 |
+| 安装脚本 | `sh -n` 与 PowerShell `Parser::ParseFile` 均通过；`--bootstrap` / `-Bootstrap` 实测：首次写入 rc、第二次报「已有…未重复写入」且不产生第二行，BINDIR 不在 PATH 时同批追加；`install.test.ps1`（8 组 20 条断言）在 pwsh 7.6.4 与 Windows PowerShell 5.1 下全部通过，并已进 CI |
 | 后端探测与环境短名 | 本机装有 micromamba 与 conda 时别名渲染成 `micromamba`；把 PATH 削成只剩 System32 后 `--only-installed` 生成 0 条 conda 别名、doctor 报 `miss conda  micromamba / mamba / conda`；含空格的 `[env.conda]` 值仍是一个 argv 元素（`conda-tree -n "has space" leaves`）；未知短名报错而非激活 base |
-| 单元测试 | 186 个测试函数 / 15 个包（185 通过 + 1 项按环境跳过），`go test ./...` 全绿 |
+| 单元测试 | 190 个测试函数 / 15 个包（189 通过 + 1 项按环境跳过），`go test ./...` 全绿 |
 | 文件摘要 | `grit hash` 的 md5 / sha1 / sha256 / sha512 与 `Get-FileHash` 逐一相等；无参数读 stdin 打印 `<hex>  -`；坏路径报错但继续算其余文件并返回非零。bash 里 `md5 f` 与 coreutils `md5sum f` 输出逐字节相同 |
 | 会话变量默认值 | `ol_host` 无参得 `127.0.0.1`、`ol_origns` 无参得 `*`（模板里加引号，否则 `*` 被 bash 展成目录清单）、`ol_num_parallel 16` 覆盖 `-d 4`；bash 与 pwsh 各生成 `export K='v'` / `$env:K = 'v'` |
 | `{self}` 跨 shell | PowerShell 侧必须带调用运算符，生成 `& ''C:\path\grit.exe'' shell ...`；Windows 宿主 + posix shell 时路径改斜杠形式。修复前 `frf` / `pxy` / `ccc` 在 pwsh 里全部报 Unexpected token |
@@ -490,6 +492,13 @@ curl -fsSL https://raw.githubusercontent.com/ivaquero/grit/master/install.sh | s
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ivaquero/grit/master/install.ps1))) -Bootstrap
 ```
+
+pwsh 侧可以用 `-ProfilePath`（或环境变量 `GRIT_RC`）指定要写哪个文件——`$PROFILE` 在
+pwsh / Windows PowerShell / VS Code 内置终端下指向三个不同文件，脚本不该替你选。
+接入行的语法按**目标文件所属的 shell 家族**决定：写到 `.bashrc` 就是
+`eval "$(grit init --shell bash)"`，写到 `*.ps1` 才是 `Invoke-Expression` 形式。
+这段逻辑由 `install.test.ps1` 覆盖（幂等、既有内容不改写、CRLF 跟随、
+父子目录创建、PATH 去重），已接进 CI 的 `test` job。
 
 它不装依赖工具——装什么由用户决定，`grit doctor` 负责给出缺什么。
 
@@ -567,21 +576,21 @@ git push origin v0.1.0
 
 **默认模板与 element**
 
-- `defaults/files/` 已带 `gitconfig` / `condarc` / `gitignore` / `wezterm.lua` 四份本体，`grit file catalyze c|g|gi|wz` 可用。oxidizer 的 `oxab` / `oxap`（aliases 本体）在 Grit 里由 `grit init` 现生成，没有静态文件可搬；`oxox`（出厂 `default.json`）对应仓库根的 `custom.example.toml`，属文档而非运行时资产，也不该被 catalyze 覆盖到用户的 `custom.toml` 上，因此三项都不登记
+- `defaults/files/` 已带 `.gitconfig` / `.condarc` / `.gitignore` / `wezterm.lua` 四份本体，`grit file catalyze c|g|gi|wz` 可用（注意入参是 element 键，不是 `gr` 前缀的 oxygen 键）。oxidizer 的 `oxab` / `oxap`（aliases 本体）在 Grit 里由 `grit init` 现生成，没有静态文件可搬；`oxox`（出厂 `default.json`）对应仓库根的 `custom.example.toml`，属文档而非运行时资产，也不该被 catalyze 覆盖到用户的 `custom.toml` 上，因此三项都不登记
 
 - `bkb`（brew bundle）、`bkzj`、`bkuv`、`bkdri`、`bkob` 等键依赖尚未移植的插件，注册表里暂不收录
 **架构层取舍（有意为之）**
 
-- 外部插件仓库机制已移除：`custom.toml` 仍解析 `plugins_load` / `plugins_plus` / `plugins_load_plus`，但无人消费。新增插件必须改 `defaults/plugins/*.toml` 并发版，**用户级扩展路径目前为零**。若要恢复，合理形态是从用户配置目录加载 `plugins/*.toml` 并复用同一套加载期校验
+- 外部插件**文件**加载机制已移除：`custom.toml` 仍解析 `plugins_load` / `plugins_plus` / `plugins_load_plus`，但无人消费。新增一整个插件动作族必须改 `defaults/plugins/*.toml` 并发版。用户级扩展通道是 `custom.toml` 的 `[aliases]`（追加或覆盖别名，同名以用户为准但保留出厂 `os` 限定，见 `docs/plugins.md`），所以「用户改不了命令表」这个说法已不成立；仍然成立的是「不重编译就装不进新插件族」
 
 - 自更新走 Release 下载，不再是 `upox` 的 git-reset
 
 - 平台分支看目标 shell 而非宿主 OS，因此 `cli_ros` 声明 `os = "linux"` 后在 Windows 宿主整块过滤（31 条 `r2*` 不计入缺失）
 **工程项**
 
-- 无 `LICENSE`：oxidizer 与 oxplugins 均为 GPL-3.0，本仓库的许可归属需要明确后才能分发二进制
+- 许可：仓库用 MIT（见 `LICENSE`），项目立场是**独立实现、非 oxidizer 的派生作品**——命令名、缩写表与 shell 语法本身不受版权保护，`main.go` 与 `internal/*` 没有一行代码来自 oxidizer。此前唯一的例外是 `defaults/files/` 那四份配置模板（曾与 oxidizer 仓库版本逐行相同），**现已在本仓库内自行重写**：分节顺序、命名、注释、取值与功能侧重全部另起，`git config --file` / `conda config --file` / Lua 解析三重校验通过（见 PARITY-AUDIT 9.12）。至此全仓不再有「搬运」而非「重写」的资产（见 `docs/README.md` 的「许可与来源」一节）
 
-- 无 `docs/`：oxidizer 侧的 `plugins.md` / `services.md` / `systems.md` / `utilities.md` 尚未对应
+- `docs/` 已建，五篇：`README.md`（索引 + 术语对照）、`commands.md`（17 个子命令与退出码约定）、`plugins.md`（插件表语法、占位符、`[aliases]` 扩展通道、与 oxidizer 三表并列的区别）、`services.md`（会话状态 + 服务动作矩阵，并标明 `bs` / `cic` / `cti` 未覆盖及其原因）、`systems.md`（清单 / 转换 / 摘要 / 计时 / 自更新 + 未实现项）。oxidizer 侧的 `utilities.md` 与 `advanced_cn.md` 没有单独对应篇，内容分别并入 `systems.md` 与根 README
 
 - 安装脚本的 `--bootstrap` 只写 rc 与 PATH，不装依赖工具（`grit doctor` 给清单），这是有意的边界
 

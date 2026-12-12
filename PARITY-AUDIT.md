@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | 对外命令名 | 302 可提取，扣 3 条内部辅助 = **299** | 157（命中 141） | **声明名并集 337，命中 274**（本机生成 261，命中 242） | 47.3% → 66.1% → 69.8% → **91.6%** |
 | 扣除重命名 / 内部辅助 / 平台门控后真实缺失 | — | 151 条 | **25 条** | 全部有归因（坏命令 / 需调用期 / 刻意不做），见 9.9 |
-| element 注册表（`OX_ELEMENT` / `GRIT_ELEMENT`） | 29 键 | 8 键（27.6%） | **31 键** | 107%（多 `dc` 与 `gi`，见 9.7） |
+| element 注册表（`OX_ELEMENT` / `GRIT_ELEMENT`） | 29 键 | 8 键（27.6%） | **30 键** | 103%（唯一多出的键是 `gi`，见 9.7 与 9.10） |
 | 默认配置模板（`OX_OXYGEN` / `oxygen.toml`） | 7 项（含 4 个文件本体） | 1 项（14%） | **4 项 / 4 个本体文件** | 可搬运的 4 份全部到位（见 9.7） |
 | 插件 | 20（bash）+ 15（pwsh） | 16 | **23**（+bitwarden/espanso/ros/zoxide/starship/fzf 等） | 见第四节 |
 | `up_* / back_* / clean_*` 软件清单备份族 | 18 条 | **0 条** | **16 条**（7 个工具，winget 走 Go） | 见 9.3 |
@@ -129,7 +129,7 @@ grit   缺失 21 键：ox zsh bsh drd z lg wt w pm c jl s cg rs nj es esb esx_ v
 
 ## 六、非功能项
 
-- **LICENSE 缺失**：oxidizer 与 oxplugins 均为 GPL-3.0，grit 仓库没有 `LICENSE` 文件。grit 自称 "oxidizer 的 v2 重写版"，许可状态需要明确（独立实现 / 沿用 GPL / 改用更宽松许可），否则分发二进制的合规口径是空的。
+- ~~LICENSE 缺失~~ 仓库已加 `LICENSE`（MIT，1065 字节，2026-12-12）。**定稿（同日）**：项目按「独立实现、非派生作品」处理——`main.go` / `internal/*` 无一行来自 oxidizer，命令名与缩写表属功能性命名的范畴。审计如实记录一处需要留意的例外：`defaults/files/` 四份模板与 oxidizer 仓库版本逐行相同（仅行尾统一为 LF），它们是全仓唯一「搬运」而非「重写」的资产；若要严守非派生立场，这四份应自行重写。**（此结论已被 9.12 取代：四份模板已在本仓库重写，重合度与校验见该节。）**
 - **docs/ 目录缺失**：oxidizer 有 `plugins.md`（写插件）、`services.md`、`systems.md`、`utilities.md`、`advanced_cn.md`；grit 只有 README，且 README 的能力表与实际 `grit list plugins` 一致但没有 oxidizer 命令的对照说明。
 - **安装脚本能力面收窄**：`install.sh` / `install.ps1` 只下载二进制并提示手工加 `eval` 行。oxidizer 的安装脚本负责装 Homebrew/Scoop、按 `defaults/install.txt` 装 16 个核心工具（bat/lsd/dust/fd/ripgrep/sd/tlrc/zoxide/hyperfine/fresh-editor/fastfetch/pandoc/mise/uv/ruff/pnpm）、克隆插件、写 `$PROFILE` / `.zshrc`、用 `default.json` 播种 `custom.json`。grit 目前 **没有任何方式一步接入 shell**。
 - **dependabot 缺失**：oxidizer 有 `.github/dependabot.yml`，grit 没有。
@@ -188,7 +188,7 @@ grit doctor                                   # 43 个 oxides 中 34 个 warn: n
 grit file backup vs                           # skip: no element entry for "vs"
 ```
 
-`defaults/files/gitconfig` 与 `oxidizer/defaults/.gitconfig` SHA256 一致（`EDB3B458…AD6CF2`），git 别名面已完整搬运。
+`defaults/files/gitconfig` 与 `oxidizer/defaults/.gitconfig` SHA256 一致（`EDB3B458…AD6CF2`），git 别名面已完整搬运。此哈希对的是 oxidizer **工作区**那份（其仓库 `i/lf`、`w/crlf`，本机 autocrlf 检出成 CRLF）；grit 侧加了 `.gitattributes` 后模板统一存成 LF，因此现在两份的原始字节不再相同、去掉 CR 后逐行相同——见 9.10 的口径更正。
 
 ---
 
@@ -285,9 +285,9 @@ $rx = '^\s*(?:alias\s+|Set-Alias\s+(?:-Name\s+)?|function\s+)([A-Za-z0-9_\-\.]+)
 | zsh | 本机无 zsh，仅人工审读（与既有约定一致） |
 | `grit doctor`（迁移配置） | oxides warn 34 → 8；插件依赖缺失 3/20 由 `--only-installed` 跳过 |
 
-**顺带发现的工程项**：仓库无 `.gitattributes`，而本机 `core.autocrlf=true`——`git status` 对每个改动文件都提示「LF will be replaced by CRLF」。建议加一行 `* text=auto eol=lf` 固定换行口径，否则跨平台 diff 与 `gofmt` 结果会随 checkout 设置漂移。
+~~**顺带发现的工程项**：仓库无 `.gitattributes`~~ **已加（2026-12-12，见 9.10）**：`* text=auto eol=lf` + 二进制名单。这一条不是洁癖——本机 `core.autocrlf=true` 会把检出的 `defaults/files/.gitconfig` 变成 CRLF（113 个 CR），而那份文件是 `//go:embed` 的内容源，autocrlf 直接改变了 `grit file catalyze g` 写到用户机器上的字节。
 
-**未拍板项**：`dc`（`~/.docker/config.json`，oxidizer 无此键）是否保留；`grit shell profile` 在 profile 文件不存在时是否改为提示而非报错；LICENSE 归属（oxidizer 与 oxplugins 均为 GPL-3.0）。
+**拍板结果（2026-12-12）**：`dc` 键删除（oxidizer 无此键，registry 回到 30 键）；`grit shell profile` 在 profile 不存在时**保持非零诚实报错**，`frf` / `grit bench` 沿用同一口径；`.gitattributes` 新增；LICENSE 由用户补为 MIT，但派生关系是否要求改用 GPL-3.0 仍未定。**许可已定稿**：按非派生作品处理，沿用 MIT（依据与例外见上条）。
 
 ---
 
@@ -297,15 +297,15 @@ $rx = '^\s*(?:alias\s+|Set-Alias\s+(?:-Name\s+)?|function\s+)([A-Za-z0-9_\-\.]+)
 
 | 模板 | oxygen 键 | 落点 element | oxidizer 原状 |
 |---|---|---|---|
-| `defaults/files/gitconfig` | `grg` | `g` = `~/.gitconfig` | 已搬（`oxg`） |
-| `defaults/files/condarc` | `grc` | `c` = `~/.condarc` | `oxc`，element 定义在外部 conda 插件里 |
+| `defaults/files/.gitconfig` | `grg` | `g` = `~/.gitconfig` | 已搬（`oxg`） |
+| `defaults/files/.condarc` | `grc` | `c` = `~/.condarc` | `oxc`，element 定义在外部 conda 插件里 |
 | `defaults/files/wezterm.lua` | `grwz` | `wz` = `~/.wezterm.lua` | `oxwz` |
-| `defaults/files/gitignore` | `grgi` | **`gi` = `~/.config/git/ignore`（新增键）** | `oxgi` 只有模板没有 element，`iif gi` 覆盖到空路径 |
+| `defaults/files/.gitignore` | `grgi` | **`gi` = `~/.config/git/ignore`（新增键）** | `oxgi` 只有模板没有 element，`iif gi` 覆盖到空路径 |
 
 三个判断：
 
 1. 模板内容逐字节照搬 oxidizer，只把行尾从 CRLF 统一成 LF（与仓库索引形态一致，`//go:embed` 因此在任何机器上取到同样的字节）。隔离 `HOME` 实测四份 catalyze 产物与内嵌模板 SHA256 相同。
-2. `gi` 是第 31 个 element，也是第二个「oxidizer 没有对应 element」的键（第一个是 `dc`）。选 `~/.config/git/ignore` 而不是 `~/.gitignore`：它是 git 未设置 `core.excludesFile` 时的默认读取位置（XDG 未设置时即此路径），模板落地零配置生效；oxidizer 的 `.gitconfig` 里没有 `excludesfile`，用 `~/.gitignore` 反而需要一个不存在的开关。内容本身（`.DS_Store` / `Icon` / `._*` / `.history/`）也是全局忽略清单的形态，不是仓库级 `.gitignore`。
+2. `gi` 是第 30 个 element，也是**唯一**一个「oxidizer 没有对应 element」的键（原先多出的 `dc` 已按 oxidizer 口径删除，见 9.10）。选 `~/.config/git/ignore` 而不是 `~/.gitignore`：它是 git 未设置 `core.excludesFile` 时的默认读取位置（XDG 未设置时即此路径），模板落地零配置生效；oxidizer 的 `.gitconfig` 里没有 `excludesfile`，用 `~/.gitignore` 反而需要一个不存在的开关。内容本身（`.DS_Store` / `Icon` / `._*` / `.history/`）也是全局忽略清单的形态，不是仓库级 `.gitignore`。
 3. `OX_OXYGEN` 另外三项不登记，且理由写进了 `oxygen.toml` 注释：`oxab` / `oxap` 是 `aliases.sh` / `aliases.ps1` 本体，在 Grit 里由 `grit init` 按 TOML 现生成，没有静态文件可搬；`oxox`（`default.json` 出厂配置）对应仓库根的 `custom.example.toml`，那是给人读的文档而非运行时资产，且照搬语义会让 `catalyze ox` 直接覆盖用户自己的 `custom.toml`——重置配置应当是复制示例文件，不是被内嵌模板覆盖。
 
 门禁：新增 `TestBundledDefaultsAreSelfConsistent`（main 包，直接作用于 `//go:embed` 的出厂 `defaults/`），一次断言三件事——每个 `gr*` 键去掉前缀后在 registry 里存在同名 element、模板路径真的在嵌入 FS 里、`grit doctor` 对这些键全部判 `OK`。今后搬模板漏登记、或删文件留下悬空氧键，测试立即失败，不依赖人去跑 doctor。
@@ -454,3 +454,195 @@ default = "base"                           # {env}：无参数即 base
 
 **9.1 的复核入口换成脚本**：原来那段内联 PowerShell 正则漏掉了「声明名并集」这一维，本机跑出来的数会随平台门控漂移（261 vs 337 差 76 个名字，全在 `r2` 族与 macOS 项上）。现在两个口径同时打印，`os` 门控用 TOML 解析而不是从 `init` 输出反推，跨平台插件第一次可被计入覆盖。
 
+---
+
+### 9.10 三项定稿 + 一次由模板改名引入的回归（2026-12-12 追加）
+
+用户拍板三件事，全部落地：
+
+| 决定 | 落地 | 影响面 |
+|---|---|---|
+| **删 `dc` 键**（`~/.docker/config.json`，oxidizer 无此键） | `defaults/registry.toml` 去掉该 `[[element]]`，容器一节注释改为说明「`dr` 是用户自己维护的副本，与守护进程真正读的 `config.json` 分开；要备份 `config.json` 直接给路径」 | registry **31 → 30 键**，与 oxidizer 的差集只剩 `gi` 一个（103%）。全仓无代码/测试引用 `dc`，`list elements` 在 Windows 上 26 条（30 键里 darwin/linux 专属项在本机不解析），`grc` / `grg` / `grgi` / `grwz` 四条 oxygen 不受影响 |
+| **`grit shell profile` 保持非零诚实报错** | 不改代码 | `frf` 在 profile 文件不存在时报错而不是静默成功；`grit bench`（`tt` 的后端）沿用同一口径，两处一致 |
+| **新增 `.gitattributes`** | `* text=auto eol=lf` + 二进制名单（exe / zip / tar / gz / 图片 / 字体） | 本机 `core.autocrlf=true` 曾把检出的 `defaults/files/.gitconfig` 变成 CRLF（113 个 CR）。那份文件是 `//go:embed` 的内容源，也就是说 **autocrlf 会改变 `grit file catalyze g` 写到用户机器上的字节**——这条不是排版洁癖。加完属性后 `git ls-files --eol` 显示四份模板与 `install.sh` / `install.ps1` 全部 `i/lf w/lf` |
+
+**回归本身（值得单独记）**：提交 `7241109 fix` 把模板改成点号名（`gitconfig` → `.gitconfig`，并新增 `.condarc` / `.gitignore`），同时 `defaults/oxygen.toml` 仍指向不带点的路径。结果是两条链子同时断：
+
+1. `grit doctor` 报 `warn grc template defaults/files/condarc is not embedded`（`grc` / `grg` / `grgi` 全中，只有没改名的 `grwz` 幸存）；
+2. `TestBundledDefaultsAreSelfConsistent` 失败（它断言每个 oxygen 键在 doctor 里必须是 OK），也就是**这个提交进来的 HEAD 状态本身测试是挂的**。
+
+真正的故障原因只有一个：`oxygen.toml` 的路径与实际文件名不匹配。修法就是把四条路径改成带点号的实际名字。
+
+顺手做的一处加固（**与本次故障无关，可以单独回滚**）：`main.go` 的 embed pattern 从 `defaults/files/*` 改成 `all:defaults/files`。我先入为主以为「点号文件被 embed 排除」，实测否掉了这个假设——`go list -f '{{ range .EmbedFiles }}...'` 在两种写法下都完整收录了四份文件（Go 的 `.` / `_` 排除规则只作用于**目录名 pattern**，如 `//go:embed defaults/files`，不作用于带通配符的 pattern）。改成 `all:` 只是让以后往 `defaults/files/` 加子目录或点号文件时不用再猜规则，README 里那句提醒也据此改成只讲路径一致性、不讲 pattern 陷阱。
+
+**顺带更正一处历史口径**：第九节附录里那句「两份 `gitconfig` SHA256 一致（`EDB3B458…`）」对的是 oxidizer **工作区**那份（它仓库 `i/lf`、autocrlf 检出成 `w/crlf`）。grit 现在统一存 LF，所以原始字节不再相同、去掉 CR 后逐行相同。以后比较模板一律以「归一化行尾后的内容」为准，别拿某台机器 autocrlf 状态下的哈希当基线——这正是 `.gitattributes` 要解决的问题。
+
+**一个新发现的行为差异**（不是 bug，记下来避免误用）：`grit file catalyze` 收的是 **element 键**（`c` / `g` / `gi` / `wz`），而 `grit list oxygen` 显示的是 **oxygen 键**（`grc` / `grg` / …）。传 `grc` 会得到 `skip: no oxygen entry for "grgrc"`——`catalyze` 自己加了一次 `gr` 前缀。
+
+**本轮验证**：`go build` / `go vet` / `gofmt -l` 干净；`go test ./...` 15 个包全绿、186 个测试函数（含此前挂掉的 `TestBundledDefaultsAreSelfConsistent`）；`grit doctor` 四条 `gr*` 全 `ok`、registry 30 键；隔离 `GRIT` + `HOME` + `USERPROFILE` 下 `grit file catalyze c|g|gi|wz` 写出 `.condarc`(593) / `.gitconfig`(2011) / `.config/git/ignore`(147) / `.wezterm.lua`(6520)，四个文件 CR 计数均为 0，内容与 oxidizer 的 `defaults/` 对应文件去掉行尾后逐行相同；`git ls-files --eol` 显示四份模板与 `install.sh` / `install.ps1` 全部 `i/lf w/lf`，属性列为 `attr/text=auto eol=lf`。
+
+### 9.11 P2 收尾：docs 五篇、dependabot、以及三个真缺陷
+
+用户对本轮三个问题的回答是「1. 否；2. 非派生；3. 修复 P2」，即**不 commit**、
+许可立场按独立实现定稿、继续清 P2。P2 剩三类：`docs/` 对照文档、CI/发布配置、
+以及「真机验证类遗留项」。逐条落地情况：
+
+| 项 | 结果 | 证据 / 说明 |
+| --- | --- | --- |
+| `docs/` 五篇 | **已建**（541 行） | `docs/README.md`(50) 索引 + 术语对照；`commands.md`(156) 17 个子命令、退出码 0/1/2 约定、stdout/stderr 分道；`plugins.md`(167) 插件表语法 / 占位符 / `[aliases]` 通道 / 与三表并列的区别；`services.md`(76) 会话状态 + 服务矩阵并标注 `bs` / `cic` / `cti` 未覆盖的原因；`systems.md`(92) 清单 / 转换 / 摘要 / 计时 / 自更新 + 未实现项 |
+| 主 README 指向 `docs/README.md` 许可一节的悬空引用 | **已消** | 引用现在有效；README 目录树补 `docs/` 与 `dependabot.yml`；「无 `docs/`」那条差异项改写为已完成说明 |
+| `.github/dependabot.yml` | **已建** | `gomod` + `github-actions`，每周日 09:00（Asia/Shanghai），`open-pull-requests-limit: 5`，按 ecosystem 分组，忽略 `goreleaser-action` 的 major（大版本会改 `version:` 语义，自动升容易把发布流程打挂）。用 `uv run --no-project --with pyyaml python -c "yaml.safe_load(...)"` 解析校验通过 |
+| 发布流程复验 | **受阻，如实记录** | 本机 `goreleaser` 不在 PATH，`C:\Scoop\apps\goreleaser`、`C:\Scoop\shims\goreleaser.exe`、`%USERPROFILE%\go\bin\goreleaser.exe` 均不存在，WSL 里也没有——`goreleaser check` / `release --snapshot` 本轮无法复跑。改为做静态一致性核对：`.goreleaser.yaml` 的 ldflags 是 `-X main.version={{ .Version }}`，`main.go:36` 的变量正是小写 `var version`，两边对得上（这类大小写错配会让发布出去的 `grit version` 永远显示 `-dev`）；`release.yml` 的 jobs 为 `test` + `goreleaser`，pyyaml 解析通过 |
+| 补全的 pwsh 侧 | **部分可验** | Windows PowerShell 5.1 与 pwsh 7.6.4 下 dot-source 生成的脚本均无错误；`grit complete subcommands / actions / list-targets` 直连分别给 16 / 6 / 8 条候选。**但候选渲染这一步无法在本机取证**：PS 7.2+ 的 `Complete-Expression` cmdlet 在这台 7.6.4 上不存在，退而用 `TabExpansion2` 做对照实验——它对内置命令（`Get-Proc`）、对模块名（`Import-Module Serve`）、对现场 `Register-ArgumentCompleter` 注册的假命令 `foo` **一律返回 0 条**，证明是「非交互 `-File` 宿主不调用补全子系统」的方法问题，而不是脚本问题。逐键 Tab 验证需要交互式终端，未在本轮授权范围内 |
+| `grit bench`（`tt` 后端） | **真机跑通** | 见下面缺陷 1 / 2；修后 `grit bench --runs 3 --warmup 1` 与 `--runs 10` 均退出码 0，hyperfine 正常出表 |
+| zsh 侧 | **本机不可验** | WSL 里 `zsh: not found`，Windows 侧无 zsh。脚本由 `internal/complete/scripts.go` 与 `sh.Source` 生成，单测覆盖渲染逻辑；真机 `compadd` 行为没有证据 |
+
+**本轮修掉的三个真缺陷**（都是 P2 的「验证」逼出来的，不是先想到的）：
+
+1. **`benchSpec` 在 Windows 宿主上传了错误的路径方言。** 原来把 rc 的绝对路径
+   （`C:/Users/.../.bashrc`）交给 hyperfine，而 `--shell bash` 在这台机器上实际拉起的
+   是看不见盘符路径的 bash（报错 `/bin/bash: line 1: C:/...: No such file or directory`），
+   同一字符串直接在 Git Bash 里 `. 'C:/...'` 又是对的——分歧就出在「谁被当成 bash」。
+   修法是宿主为 windows 时改传 `. ~/.bashrc`（`~` 不加引号，否则不展开），
+   让**真正执行的那个 shell 自己解析主目录**：测到的是它自己的 rc，语义上也更贴近
+   「我的 shell 启动有多慢」这个问题。副作用要讲清楚：如果 hyperfine 选中的是 WSL bash，
+   测到的就是 WSL 的 `~/.bashrc`。
+2. **`grit bench --warmup N` 会让 hyperfine 直接报错。** 原实现把用户参数原样追加在
+   grit 自己的 `--warmup 3` 之后，于是 `error: the argument '--warmup <NUM>' cannot be
+   used multiple times`。新增 `benchArgv` / `hasFlag`：用户写过 `--warmup`/`-w`/
+   `--warmup=`/`-wN` 任一形态，grit 就不注入默认值；`--shell` 同理。
+   「额外 flag 原样转给 hyperfine」是这个命令的全部卖点，默认值必须能让位。
+3. **`grit help` 的退出码是 2，且没有单命令帮助。** `help` / `-h` / `--help` 此前落到
+   `default` 分支，与「敲了不存在的子命令」共用退出码 2——`grit help && ...` 永远走不到
+   第二支；而 README 里写的「`grit <子命令> -h` 看单命令用法」其实不存在
+   （`grit file -h` 报 `unknown action "-h"`）。修成：`usage` 拆出 `usageTo(io.Writer)`，
+   `help/-h/--help` 打 stdout 并返回 0；新增 `subUsage` 表（15 条，覆盖除 `version` /
+   `help` 外的全部子命令）；`complete` 的 `subcommands` 补 `help`；
+   加 `TestSubUsageCoversSubcommands` 用补全表反查帮助表，防止以后改名时两处漂移。
+   实测：`grit help` → 退出码 0 / stdout 25 行 / stderr 0 行；`grit file -h` → 0 / 12 行；
+   `grit bogus` → 仍然 2。
+
+**用户级扩展通道（本轮新增，补的是审计里判为「零」的那一项）**：`custom.toml` 支持
+`[aliases]`，`main.go` 的 `mergedAliases` 在生成与列表时合并——同名覆盖**但保留出厂的
+`os` 限定**（用户改的多半是行为不是平台），并在 stderr 提示
+`note: custom.toml overrides alias "ll"`；新名追加末尾；`custom.UserAliases()` 排序输出，
+保证 `grit init` 逐字节可复现；`ValidateAliases` 拒绝非法名（`^[A-Za-z0-9_.\-]+$`）与空命令。
+真机：`list aliases` 49 → 52 行；`zzx`（`{0}` 在末尾）渲染成 alias，`mid`（`{0}` 在中段）
+降级成函数 `mid() { git -C "$@" status; }`，`bash -n` 退出码 0；名字写成 `"bad name"`
+时报 `custom.toml: alias name "bad name" is not a valid command name (...)`。
+
+**数字同步**：测试函数 186 → **190**（189 通过 + 1 项 `TestGuardRejectsSymlinkAliases`
+按环境跳过，Windows 上建符号链接需要特权）；子命令 16 → **17**（加 `help`）；
+插件动作 **260** 条 / 23 个文件；`docs/` 541 行。覆盖度三组数字（261 / 337 / 299 / 274）
+未变——`help` 不是别名，不进命令名口径。
+
+**仍未定**：`defaults/files/` 四份模板要不要自己重写以坐实「非派生」（用户答了「非派生」，
+但没授权重写）；`.gitignore` 是否再调；以及本轮全部改动**按用户要求没有 commit**，
+工作区状态为 8 个修改 + `.gitattributes` / `LICENSE` / `docs/` 未跟踪。
+
+### 9.12 三件收尾：模板重写、bootstrap 可测、发布真验
+
+用户答复「都做」，指三件：重写 `defaults/files/` 四份模板以坐实非派生、
+让 `install.ps1 -Bootstrap` 的 rc 路径可指定并加幂等测试、把发布流程真跑一遍。
+
+#### 一、四份模板全部重写（取代 9.10 / 第七节里「唯一例外」的结论）
+
+| 文件 | 旧（=oxidizer） | 新 | 与 oxidizer 的行级重合 | 关键自主决定 |
+| --- | --- | --- | --- | --- |
+| `.condarc` | 593 字节 / 37 行 | 2448 字节 / 66 行 | 26 行，且几乎全是 `channels:`、`envs_dirs:` 这类语法行 | `solver: libmamba` 写死；`repodata_fns` 先 `current_repodata.json`；`pip_interop_enabled: false`（与 oxidizer 的 `true` 相反，理由是 conda 会去「修复」pip 的产物）；`auto_activate_base: false`；`auto_update_conda: false`（oxidizer 是 `true`）；超时三项分列 |
+| `.gitconfig` | 2011 字节 / 114 行 | 5787 字节 / 159 行 | 18 / 159 行 | 新增 `rerere.enabled`、`push.autoSetupRemote`、`diff.algorithm=histogram`、`fetch.prune`、`merge.conflictstyle=zdiff3`、`pretty.*` 三套格式；别名按「读 / 暂存 / 提交 / 分支 / 撤销 / 远端 / 标签 / 仓库体积」分组重命名（`bmerged`、`who`、`hist`、`big`）；外部工具（lazygit / onefetch / delta）改成注释掉的可选条目而不是默认依赖 |
+| `.gitignore` | 147 字节 / 14 行（几乎只有 macOS 项） | 1587 字节 / 110 行 | 10 行 | 按 OS / 编辑器 / Python / notebook / 训练产物 / 数据集 / LaTeX / 密钥分类；写明「全局清单里出现 `data/` 这种模式会坑下一个仓库」这条边界；训练产物一段（`*.pt` `*.safetensors` `runs/` `wandb/`）是按本仓库作者的实际场景加的 |
+| `wezterm.lua` | 6520 字节 / 367 行 | 9833 字节 / 231 行 | 33 行 | 平台差异收进 `hosts` 表而不是 if 链；用 `wezterm.config_builder()`；调色板显式写出（不引用内置主题名，内置名可用性随版本变）；键位改 leader 风格（`Ctrl+A` 前缀 + `hjkl` 移动 / `HJKL` 调宽 / `Alt+1..9` 切标签），而不是 oxidizer 的 CMD + 方向键；`enable_kitty_graphics`、`selection_word_chars`、`set_environment_variables.GRIT_WEZTERM` 为新增 |
+
+校验（三条独立链子）：
+
+- `git config --file defaults/files/.gitconfig --list` → 退出码 0，58 条配置、31 个别名、14 个节。
+  这一步同时挂进了 CI（`.github/workflows/ci.yml` 新增 `bundled gitconfig parses`）。
+- `conda config --file defaults/files/.condarc --show channels solver repodata_fns` → 退出码 0，
+  回显 `channels: conda-forge` / `solver: libmamba` / `repodata_fns` 两项，键名全被 conda 认下。
+- `wezterm.lua` 经 `luaparser`（`uv run --no-project --with luaparser`）解析通过，46 条顶层语句。
+  **本机没有 wezterm，也没有 lua / luac / luajit**，所以只能证到语法层；
+  具体的 `act.*` 变体名与 `wezterm.mux.rename_tab(window_id, tab_id, title)` 参数序
+  依赖公开 API 知识，运行时行为没有真机证据——这条要如实留着。
+- 重写后 `go build` 重新 embed，隔离 `GRIT` + `HOME` 下 `grit file catalyze c|g|gi|wz`
+  落盘四份，与源模板 SHA256 逐一相同，CR 全 0。
+
+一个顺带确认的 embed 语义：**`//go:embed` 的内容是编译期快照**。第一次用旧二进制跑
+catalyze 时落盘仍是旧尺寸（593 / 2011 / 147 / 6520），`go build` 之后才变成新尺寸——
+验证模板改动必须重新编译，不能只改文件就跑已构建的二进制。
+
+#### 二、`install.ps1` 的 bootstrap：路径可指定 + 幂等测试
+
+- 新增 `-ProfilePath`（默认取 `$env:GRIT_RC`），不再假设 `$PROFILE` 就是用户日常用的那份——
+  pwsh / Windows PowerShell / VS Code 内置终端的 `$PROFILE` 指向三个不同文件。
+- init 行按**目标 rc 的家族**选语法（`.bashrc*` / `.profile` → `eval "$(grit init --shell bash)"`，
+  `.zshrc*` → zsh，`config.fish` → `| source`，其余 → pwsh 的 `Invoke-Expression`）。
+  原来无论写到哪都发 pwsh 语法，从 pwsh 里 bootstrap 用户的 bashrc 会写出一行 bash 认不出的命令。
+- 幂等判重用子串 `grit init --shell` 而不是整行比对，用户手写过不同转义写法也不会追加第二条。
+- 编码与行尾显式控制：新建文件 UTF-8 无 BOM + LF（5.1 的 `Add-Content -Encoding utf8` 会写 BOM，
+  rc 带 BOM 时 bash 会把首行字节当命令名）；已有 CRLF 的文件保持 CRLF，不顺手改写用户文件。
+- 逻辑拆成三个可点源测试的函数：`Install-GritProfile`（返回 `created` / `appended` / `present`）、
+  `Get-GritInitLine`、`Add-PathEntry`（纯函数，把「判断」和「写注册表」分开，前者才能进 CI）。
+  脚本末尾用 `$MyInvocation.InvocationName -ne '.'` 守卫，点源时只导出函数、不下载。
+- 新增 `install.test.ps1`（8 组 20 条断言），已接进 CI 的 `test` job（三平台都跑，
+  GitHub runner 上都有 pwsh）。`pwsh 7.6.4` 与 `Windows PowerShell 5.1` 下均全部通过。
+- 测试里踩到一个值得记的坑：**`Select-String -SimpleMatch -AllMatches` 不填 `.Matches`**，
+  用它数出现次数会得到恒 0，于是「只写一次」这条断言变成永真——必须改用
+  `[regex]::Matches((Get-Content -Raw), [regex]::Escape($marker)).Count`。
+
+#### 三、发布流程真机验证，并更正上一轮的错误结论
+
+**更正**：9.11 写的「本机没有 goreleaser（PATH / scoop shims / go bin / WSL 均空）」是错的。
+`C:\Scoop\shims\goreleaser.exe` 一直存在（2.20.6，已安装）；上一轮我用
+`goreleaser --version | Select-String 'GitVersion|version'` 取输出，包装层里裸命令名没解析到，
+落进 catch 分支，于是把「我没调到」记成了「机器上没有」。凡是「工具不存在」这类断言，
+要用 `Get-Command` / 绝对路径复核，别拿一次失败的管道当证据。
+
+真跑结果：
+
+- `goreleaser check --config .goreleaser.yaml` → `1 configuration file(s) validated`，退出码 0。
+- `goreleaser release --snapshot --clean` → 29 秒成功，产出 6 个目标
+  （linux / darwin / windows × amd64 / arm64）+ `sha256sums.txt` + `artifacts.json` + `metadata.json`；
+  归档内含 `grit.exe` / `install.ps1` / `install.sh` / `README.md`，与 `files:` 声明一致。
+- 解出 `grit_0.0.1-next_windows_amd64.zip` 里的二进制直接跑：
+  `grit version` → `grit 0.0.1-next`（说明 ldflags 注入生效，不是 `-dev`）；
+  `list aliases` → 49 行；`doctor` → 退出码 0 无 `not embedded`——**embed 的 defaults 随产物完整带走**。
+- 三方校验和一致：`grit hash sha256` 自算、goreleaser 的 `sha256sums.txt`、
+  Windows `Get-FileHash` 对同一个 zip 给出同一个 `014c2789…7687e`。
+  这等于用本仓库自己的 `grit hash` 验了发布产物，是 hash 族最有意义的一次实测。
+- `dist/` 已被 `.gitignore` 覆盖（`git status --short dist` 为空），不会污染工作区。
+
+CI 侧此前已具备的条件也在本轮复确认：`ci.yml` 的 `binaries` job 用
+`goreleaser/goreleaser-action@v6` + `~> v2` 跑 `release --snapshot --clean` 并上传产物；
+`dependabot.yml` 忽略 `goreleaser-action` 的 major 升级，正是为了避免这个入口被自动改坏。
+
+#### 本轮遗留
+
+- wezterm 配置的**运行时**行为无证据（本机无 wezterm）；`.condarc` 的键只验到 conda 肯读，
+  没验到一次真实的 `conda create`。
+- `install.sh --bootstrap` 仍从 `$SHELL` 推导 rc，没有对应的路径覆盖开关；本轮只按要求改了 ps1 侧，
+  两边能力现在不对称（sh 侧要不要加 `GRIT_RC` 支持待定）。
+- 用户要求继续不 commit，工作区改动累积到本轮全部产物。
+
+#### 补：`.gitignore` 的 `*.ps1` 会吃掉新脚本（真拦下一个 CI 故障）
+
+加完 `install bootstrap tests` 这一步后顺手查了一下新测试脚本的 git 可见性，结果是
+**`.gitignore:3` 的 `*.ps1` 把 `install.test.ps1` 忽略了**——它既不进 `git status`，
+干净检出里也就不存在，CI 那一步会在别人机器上以「文件找不到」失败，
+而在我这台机器上因为文件确实在磁盘上而一路绿灯。这是典型「本地通过、CI 挂」的形状。
+
+`install.ps1` / `install.sh` 之所以没事，是因为 ignore 规则**不作用于已跟踪文件**
+——它们是在这两条规则之前进库的。也就是说 `*.ps1` / `*.sh` 这两行的真实作用域是
+「将来新建的脚本」，而仓库需要的恰恰是将来新建的脚本之一。
+
+处理：在 `.gitignore` 的三条规则后加显式放行（`!install.ps1` / `!install.sh` /
+`!install.test.ps1`），保留「临时脚本不入库」的原意（`build-check/` 那些仍被
+`*build*` 挡住），只让发布要用的文件出来。这是本轮唯一一次改动仓库根配置，
+理由是它阻断的是本轮交付物本身；判断依据写在注释里，回滚只需删那几行。
+
+验证：`git status --short` 里 `?? install.test.ps1` 出现 ✓ `docs/` 与 `.gitattributes`
+同样可跟踪 ✓ `build-check/` 下的 probe.ps1 / t.sh 等仍然不可见 ✓ 原意没破。
+
+**教训（也写进 MEMORY）**：往仓库里新增任何源文件，第一件事是
+`git status` 看它有没有出现，而不是先看它能不能跑。`git check-ignore -v` 会连
+`!` 反向规则一起报，判断可见性要以 `git status` 为准。
