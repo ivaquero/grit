@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ivaquero/grit/internal/custom"
+	"github.com/ivaquero/grit/internal/ospath"
 )
 
 // Legacy 是 custom.json 的旧结构。description 字段仅作说明，不迁移。
@@ -37,10 +38,10 @@ func FromJSON(data []byte) (*custom.Config, error) {
 	}
 
 	c := &custom.Config{
-		OxideFolder:     slash(l.OxideFolder),
-		OxideFolderWin:  slash(l.OxideFolderWin),
-		DownloadFolder:  slash(l.DownloadFolder),
-		StartupFolder:   slash(l.StartupFolder),
+		OxideFolder:     ospath.ToSlash(l.OxideFolder),
+		OxideFolderWin:  ospath.ToSlash(l.OxideFolderWin),
+		DownloadFolder:  ospath.ToSlash(l.DownloadFolder),
+		StartupFolder:   ospath.ToSlash(l.StartupFolder),
 		Oxides:          slashMap(l.Oxides),
 		PluginsLoad:     l.PluginsLoad,
 		PluginsPlus:     slashMap(l.PluginsPlus),
@@ -120,19 +121,15 @@ func Render(c *custom.Config) ([]byte, error) {
 	return append([]byte(header), body...), nil
 }
 
-// slash 把 Windows 反斜杠统一成正斜杠。
-// 正斜杠在 bash 与 PowerShell 下都有效，不必猜测目标平台。
-func slash(p string) string {
-	return strings.ReplaceAll(p, `\`, "/")
-}
-
+// slashMap 把 Windows 反斜杠统一成正斜杠。
+// 正斜杠在 bash 与 PowerShell 下都有效，不必猜测目标平台（口径与 ospath.ToSlash 一致）。
 func slashMap(m map[string]string) map[string]string {
 	if m == nil {
 		return nil
 	}
 	out := make(map[string]string, len(m))
 	for k, v := range m {
-		out[k] = slash(v)
+		out[k] = ospath.ToSlash(v)
 	}
 	return out
 }

@@ -144,13 +144,3 @@ func TestUnknownTopLevel(t *testing.T) {
 		t.Fatalf("expected no unknown keys, got %v", u)
 	}
 }
-
-// slash 只处理分隔符，不动其他字符。
-func TestSlash(t *testing.T) {
-	if got := slash(`D:\a\b`); got != "D:/a/b" {
-		t.Fatalf("got %q", got)
-	}
-	if got := slash("a/b"); got != "a/b" {
-		t.Fatalf("got %q", got)
-	}
-}

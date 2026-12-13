@@ -14,11 +14,12 @@ package juliamgr
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ivaquero/grit/internal/custom"
@@ -58,14 +59,7 @@ var Ops = []string{
 }
 
 // Valid 判断操作名是否合法。
-func Valid(op string) bool {
-	for _, o := range Ops {
-		if o == op {
-			return true
-		}
-	}
-	return false
-}
+func Valid(op string) bool { return slices.Contains(Ops, op) }
 
 // NeedsPackages 判断操作是否必须带至少一个包名。
 func NeedsPackages(op string) bool {
@@ -150,13 +144,7 @@ func Shortcuts(cu *custom.Config, isWin bool) map[string]string {
 
 // ShortcutNames 返回排序后的短名，供补全与 envs 使用。
 func ShortcutNames(cu *custom.Config, isWin bool) []string {
-	m := Shortcuts(cu, isWin)
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(Shortcuts(cu, isWin)))
 }
 
 // ProjectFile 返回环境对应的 Project.toml 路径。
@@ -291,7 +279,7 @@ func Leaves(spec string) ([]string, error) {
 	for k := range doc.Deps {
 		out = append(out, k)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out, nil
 }
 
@@ -409,16 +397,7 @@ func Manifest(verb, slot, file string, cu *custom.Config, isWin bool, out, errw 
 		if err != nil {
 			return err
 		}
-		set := make(map[string]bool, len(keep))
-		for _, k := range keep {
-			set[k] = true
-		}
-		var doomed []string
-		for _, c := range current {
-			if !set[c] {
-				doomed = append(doomed, c)
-			}
-		}
+		doomed := manifest.Diff(keep, current)
 		if len(doomed) == 0 {
 			fmt.Fprintln(out, "nothing to remove")
 			return nil

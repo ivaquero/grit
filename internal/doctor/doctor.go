@@ -12,10 +12,11 @@ package doctor
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os/exec"
 	"path"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ivaquero/grit/internal/config"
@@ -54,17 +55,6 @@ type Entry struct {
 type Report struct {
 	Entries []Entry
 	Missing []string // 缺失的 required 命令，按插件名排序
-}
-
-// Count 返回某个等级的结果数。
-func (r Report) Count(l Level) int {
-	n := 0
-	for _, e := range r.Entries {
-		if e.Level == l {
-			n++
-		}
-	}
-	return n
 }
 
 // Check 执行全部检查。defaults 为内嵌模板的来源，可为 nil（跳过模板存在性检查）。
@@ -107,13 +97,7 @@ func checkOxides(cfg *config.Config, cu *custom.Config) []Entry {
 	elements := elementMap(cfg)
 
 	var out []Entry
-	keys := make([]string, 0, len(cu.Oxides))
-	for k := range cu.Oxides {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(cu.Oxides)) {
 		// 清单文件（bks / bkce{slot} / bkvsx …）本来就是 grit manifest 自己
 		// 造出来的列表，没有对应的真实配置位置，不该按缺失 element 报警。
 		if stem, ok := manifestOwner(cfg, k); ok {
@@ -162,14 +146,8 @@ func checkOxygen(cfg *config.Config, defaults fs.FS) []Entry {
 	}
 	elements := elementMap(cfg)
 
-	keys := make([]string, 0, len(cfg.Oxygen))
-	for k := range cfg.Oxygen {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
 	var out []Entry
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(cfg.Oxygen)) {
 		name := strings.TrimPrefix(k, "gr")
 		if _, ok := elements[name]; !ok {
 			out = append(out, Entry{
@@ -275,7 +253,7 @@ func missingNames(entries []Entry) []string {
 			out = append(out, e.Name)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

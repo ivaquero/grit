@@ -37,14 +37,17 @@ func TestCheckReportsMissingCommand(t *testing.T) {
 	if len(rep.Missing) != 1 || rep.Missing[0] != "ghost" {
 		t.Fatalf("missing = %v", rep.Missing)
 	}
-	okPlugins := 0
+	okPlugins, miss := 0, 0
 	for _, e := range rep.Entries {
+		if e.Level == Miss {
+			miss++
+		}
 		if e.Scope == "plugin" && e.Level == OK {
 			okPlugins++
 		}
 	}
-	if rep.Count(Miss) != 1 || okPlugins != 1 {
-		t.Fatalf("counts: ok plugins=%d miss=%d", okPlugins, rep.Count(Miss))
+	if miss != 1 || okPlugins != 1 {
+		t.Fatalf("counts: ok plugins=%d miss=%d", okPlugins, miss)
 	}
 	if !strings.Contains(rep.Summary(), "ghost") {
 		t.Fatalf("summary = %q", rep.Summary())

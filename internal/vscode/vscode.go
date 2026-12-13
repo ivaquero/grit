@@ -95,7 +95,8 @@ func Clean(opt Options) ([]Entry, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
-	if err := guard(dir); err != nil {
+	// 拒绝把根目录或主目录当成数据目录，与 filemgr 共用 ospath.GuardRoot 口径。
+	if err := ospath.GuardRoot(dir); err != nil {
 		return nil, err
 	}
 
@@ -151,11 +152,6 @@ func matchUnder(dir, glob string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// guard 拒绝把根目录或主目录当成数据目录，与 filemgr 共用同一口径。
-func guard(dir string) error {
-	return ospath.GuardRoot(dir)
 }
 
 // dirSize 累加目录下的字节数；无法读取的条目按 0 计。

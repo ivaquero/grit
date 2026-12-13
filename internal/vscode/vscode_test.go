@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ivaquero/grit/internal/ospath"
 )
 
 // fixture 造一套与真实数据目录同形的缓存。
@@ -91,16 +93,16 @@ func TestMissingDataDir(t *testing.T) {
 	}
 }
 
-// guard 只做字符串判断，可以在不触碰磁盘的前提下验证。
+// Clean 的根目录防线直接复用 ospath.GuardRoot，这里验证接线正确。
 func TestGuard(t *testing.T) {
-	if err := guard(t.TempDir()); err != nil {
+	if err := ospath.GuardRoot(t.TempDir()); err != nil {
 		t.Fatalf("a temp dir should pass: %v", err)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Skip("no home directory")
 	}
-	if guard(home) == nil {
+	if ospath.GuardRoot(home) == nil {
 		t.Fatal("home directory must be rejected")
 	}
 }

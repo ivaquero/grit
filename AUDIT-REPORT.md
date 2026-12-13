@@ -100,3 +100,39 @@
 1. **性能 10 倍**：需消除进程创建。唯一可行路径是把补全候选在 `init` 时内联进 shell 函数（放弃"静态脚本+动态候选"约定，改配置必须重新 init）或引入常驻守护进程（破坏单文件无后台设计）。两者都超出方案 1 授权范围。
 2. **代码删 20%**：安全上限 2–3% 已达成。要凑到 20% 必须删功能或删测试，与"保留全部功能"冲突。
 3. **L12**：见上表，风险与收益权衡后保留现状。
+
+---
+
+## 五、2026-12-13 轮（第三轮：-10% + 漏洞清查）
+
+本轮基线：生产 6880 行 / 测试 4327 行，`go build`、`go vet`、`go test ./...`（15 包）全绿起步。
+
+### 5.1 新发现并修复的问题（带回归测试）
+
+| 级别 | 问题 | 修复 |
+|---|---|---|
+| Med | **`init --check` 文档/实现漂移**：subUsage 与 commands.md 承诺「不输出片段、不一致退出码 1」，实现却照常打印且永不失败 | 实装 CI 门禁语义：check 时不写 stdout，stderr 汇报 summary，缺 required 命令退出码 1；同步 subUsage、`docs/commands.md`、README |
+| Med | **`defaults/aliases.toml` 在会话期间被外部整体重排**（export 表挪到文件尾部+引号规范化，会改变 `grit init` 生成顺序） | `git checkout` 恢复 HEAD；来源未查明（无 hooks、无测试写点），已提醒用户 |
+| Low | `flagSet` 不接受 `--flag=value`（hasFlag 已认四种写法，两套口径） | parse 支持 `=` 内联值；bool 带值明确报错；`TestFlagSetEqualsSyntax` |
+| Low | `printProxy` 只在长度 <2 时查别名：`proxy_ports` 里写 `cl = 7890` 会报「invalid port」，两位数字端口与多字符别名互相抢语义 | 别名优先、查不到再按端口解析，不限长度；报错文案给出两条出路 |
+| Low | pwsh `history` 只清 `%APPDATA%` 历史文件，Linux/macOS 上的 pwsh 实际落在 `~/.local/share`，清了等于没清；`isWin` 参数形同虚设 | 两位置各发一条静默删除；删掉无用参数；测试断言 `$HOME/.local/share` 出现 |
+| Low | `gritRoot()` 返回空串时 `custom.Load(join("",...))` 静默读**当前目录**的 custom.toml，配置来源随 cwd 漂移 | 新增 `loadCustom(root)`：root 为空立即报错；四个调用点统一走它 |
+| Low | `complete.Candidates` 对 nil cfg/cu 不一致：manifest-tools 有守卫，keys/plugins/ports 直接 panic（文档承诺 nil 安全） | 入口统一空表化，删掉各 case 的零散守卫；`TestCandidatesNilSafe` 全上下文过一遍 |
+| Low | `self-update --version <旧tag>` 报「is up to date (latest 旧tag)」误导 | 显式版本走「not newer …; pass -f」文案；`TestRunExplicitVersionNotNewer` |
+| Low | release 列表 `per_page=30`：预发布密集时可能漏掉最新正式版 | 提到 100 |
+| Low | `config.validate` 不拦同键同平台重复 export（后者静默覆盖） | 加载期拒绝；`TestLoadRejectsDuplicateExport`（含分平台同键合法的对照） |
+| Low | `cmdConv` 对「名字对但扩展名不符」报 `unknown conversion` | 区分两种情形，列出该名字接受的扩展名 |
+| Info | `ospath.Within` 在 macOS 大小写敏感卷上的取向 | 注释固化：宁可 fail-closed 拒绝，不折叠大小写 |
+| Info | 三处 subUsage/commands.md 与实现不符：`shell env` 子命令不存在、`proxy on|off|status` 未实现、`file <key>` 不接受路径、`-t` 被描述成「扩展整 element」、`--shell 从父进程推断`未实现、commands.md 声称 restore 前自动备份（实现没有） | 全部按实现改文案；`-a`（history）本就被忽略，文档去掉该承诺 |
+
+### 5.2 本轮精简
+
+生产代码净 **-114 行**（6880 → 6766）：删除 `backendPair`/`pluginInstalled`/`vscode.guard` 薄包装、`validEnvKey`（并入 `ospath.ValidEnvName`）、`migrate.slash`（并入 `ospath.ToSlash`）、`doctor.Report.Count`（死代码，12-08 轮记录称已删但实际仍在）、`sortedKnownOS`；`sortedKeys` 泛型化；`make+range+sort` 样板收敛到 `slices.Sorted(maps.Keys(...))`；补全脚本三 shell 各自 dedupe（每 shell 一个转发 helper，正文只声明词位→context），scripts.go 134 → 62 行。测试净 **+42 行**（新增 4 个回归测试、迁移 2 个）。
+
+`bash -n`（WSL）与新 pwsh 脚本 dot-source 均 0 错误；重写后 `init`/`completion` 输出语义不变。
+
+### 5.3 -10% 结论（复述并更新）
+
+维持 12-08 结论：在「不删功能、不删测试断言」前提下 10% 不可达。本轮把可安全删除的部分进一步榨干后，
+生产代码里剩余的体量是 help 文本（subUsage≈120 行，功能本体）、三套 shell 渲染、与 20+ 处 fail-closed 防护，
+再减只能动这些。按 numstat，本轮全部改动 -448/+375（含文档与测试），生产 .go 文件是唯一净减项。

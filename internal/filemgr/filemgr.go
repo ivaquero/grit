@@ -337,9 +337,7 @@ func place(src, dst string, isDir bool) error {
 	if isDir {
 		return placeDir(src, dst)
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("create parent: %w", err)
-	}
+	// copyFile 自己补父目录，这里不再重复 MkdirAll。
 	return copyFile(src, dst)
 }
 

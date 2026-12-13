@@ -345,6 +345,19 @@ func (e *Env) clean(m config.Manifest, v vars) error {
 	if err != nil {
 		return err
 	}
+	doomed := Diff(keep, current)
+	if len(doomed) == 0 {
+		fmt.Fprintln(e.Out, "nothing to remove")
+		return nil
+	}
+	fmt.Fprintf(e.Out, "removing %d package(s) missing from %s\n", len(doomed), filepath.Base(v.file))
+	return e.runAll(m.Remove, v, doomed)
+}
+
+// Diff 返回 current 里不在 keep 中的项，保持 current 的顺序。
+// clean 的「保留清单 ⊖ 当前列表」语义在这里定义一次，
+// julia 的清单执行器共用（见 juliamgr.Manifest）。
+func Diff(keep, current []string) []string {
 	set := make(map[string]bool, len(keep))
 	for _, k := range keep {
 		set[k] = true
@@ -355,12 +368,7 @@ func (e *Env) clean(m config.Manifest, v vars) error {
 			doomed = append(doomed, c)
 		}
 	}
-	if len(doomed) == 0 {
-		fmt.Fprintln(e.Out, "nothing to remove")
-		return nil
-	}
-	fmt.Fprintf(e.Out, "removing %d package(s) missing from %s\n", len(doomed), filepath.Base(v.file))
-	return e.runAll(m.Remove, v, doomed)
+	return doomed
 }
 
 // runAll 执行安装 / 卸载模板：含 {pkg} 时逐包执行，否则整批执行一次。
@@ -437,7 +445,6 @@ func look(bin string) error {
 
 // ---------------------------------------------------------------- list io
 
-// ReadList 读取清单文件：一行一个包，允许一行多个，忽略注释与空行。
 // readListError 把「还没有清单」说成下一步该做什么，而不是一个裸的 no such file。
 func readListError(file string) error {
 	if _, err := os.Stat(file); os.IsNotExist(err) {
@@ -446,6 +453,7 @@ func readListError(file string) error {
 	return fmt.Errorf("cannot read %s", file)
 }
 
+// ReadList 读取清单文件：一行一个包，允许一行多个，忽略注释与空行。
 func ReadList(file string) ([]string, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
