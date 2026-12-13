@@ -91,7 +91,7 @@ func expandEnv(p string) (string, bool) {
 			return "", false // 花括号不闭合，视为写坏的声明
 		}
 		name := p[i+2 : i+j]
-		if !validEnvName(name) {
+		if !ValidEnvName(name) {
 			return "", false
 		}
 		v, ok := os.LookupEnv(name)
@@ -104,7 +104,13 @@ func expandEnv(p string) (string, bool) {
 	}
 }
 
-func validEnvName(s string) bool {
+// ValidEnvName 判断是否是 POSIX/Windows 通用的环境变量名：字母或下划线开头，
+// 后续仅字母、数字、下划线。这是两种 shell 都能安全用作变量名的交集，
+// ${VAR} 记号解析与 grit shell export 的键校验共用这一份口径。
+func ValidEnvName(s string) bool {
+	if s == "" {
+		return false
+	}
 	for i, r := range s {
 		ok := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
 			(i > 0 && r >= '0' && r <= '9')
@@ -112,7 +118,7 @@ func validEnvName(s string) bool {
 			return false
 		}
 	}
-	return s != ""
+	return true
 }
 
 // Expand 展开 ~ 与相对路径，然后归一风格。
@@ -157,6 +163,9 @@ func Join(base, rel string, isWin bool) string {
 // 会让 C:\Users\Foo\Code 与 c:\users\foo\Code\Cache 被误判为不相关，
 // 因此先按宿主平台折叠再比较。宿主平台用 runtime.GOOS 而非目标 shell：
 // 归属判定针对真实文件系统，与生成路径的风格无关。
+// macOS 只在折叠与不折叠之间二选一：卷可能是大小写敏感格式（APFS case-sensitive），
+// 折叠会把两个真实不同的目录误判成同一个，方向上等于放行越界——所以这里
+// 宁可保持大小写敏感，误判的后果是 fail-closed 拒绝一次合法操作，可恢复。
 func Within(base, target string) bool {
 	if runtime.GOOS == "windows" {
 		base = strings.ToLower(base)

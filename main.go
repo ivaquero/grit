@@ -6,11 +6,12 @@ import (
 	"embed"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,7 +111,7 @@ func usageTo(w io.Writer) {
                                     generate shell integration
   grit state <plugin> <action> [args] print shell code to eval (state channel)
   grit run <plugin> <action> [args]  run a declared action that needs Go-side logic
-  grit shell <proxy|env|history|export|profile> [args]
+  grit shell <proxy|export|history|profile> [args]
                                     the state channel for session-scoped settings
   grit file <backup|restore|catalyze|propagate|edit|browse> [-n] [-t] <key>...
   grit manifest <backup|apply|clean> <tool> [slot] [-n]
@@ -138,9 +139,9 @@ var subUsage = map[string]string{
 	"init": `grit init --shell <bash|zsh|pwsh> [--only-installed] [--check]
 
 生成 shell 集成片段：别名、element 解析结果、proxy 函数、插件 [init]。
---shell 省略时读 $GRIT_SHELL / 从父进程推断。
+--shell 省略时读 $GRIT_SHELL，再回退 bash。
 --only-installed  跳过可执行文件不存在的插件条目。
---check           不输出片段，只报告当前输出与既有产物是否一致（不一致退出码 1）。`,
+--check           不打印片段，只校验 required 命令是否齐备（缺失退出码 1），适合 CI 门禁。`,
 	"state": `grit state <plugin> <action> [args...]
 
 输出「需要 eval 的 shell 代码」，用于改变当前会话状态（切目录、设环境变量、
@@ -151,14 +152,13 @@ var subUsage = map[string]string{
 
 执行声明中 runner = "run" 的动作：需要 Go 侧逻辑、但不产生 shell 代码的
 一次性操作（例如把 VS Code 配置目录打开、清理 Julia 缓存）。`,
-	"shell": `grit shell <proxy|env|history|export|profile> [args...]
+	"shell": `grit shell <proxy|export|history|profile> [args...]
 
-  proxy <on|off|status|port>  会话代理，端口取自 custom.toml 的 proxy_ports
-  env <key> [value]           会话级环境变量
+  proxy [port|alias]          会话代理；无参数清除，别名取自 custom.toml 的 proxy_ports
   export [-d <default>] <key> [value...]
                               打印一条目标 shell 语法的 export；空值回落到 -d
   profile                     打印当前 shell 的 rc 文件 source 行
-  history                     清理历史（-a 连同文件一起截断）
+  history                     清理历史（连同历史文件一起截断）
 所有子命令都按 $GRIT_SHELL / 探测出的 shell 语法输出。`,
 	"file": `grit file <backup|restore|catalyze|propagate|edit|browse> [-n] [-t] <key>...
 
@@ -170,8 +170,8 @@ var subUsage = map[string]string{
   edit       $EDITOR 打开注册表里该键的文件
   browse     $FILEMANAGER 打开它所在目录
   -n         dry-run，只说要做什么
-  -t         作用到该 element 名下的全部键，而不是参数里的单个键
-<key>... 接受 element 键（` + "`g`" + `、` + "`grc`" + `）与绝对/相对路径。`,
+  -t         仅 edit：改用终端编辑器 $EDITOR_T（默认 vi），而不是 $EDITOR
+<key>... 取 element 键（` + "`g`" + `、` + "`grc`" + `）；未知键跳过并说明原因，不会被当成路径。`,
 	"manifest": `grit manifest <backup|apply|clean> <tool> [slot] [-n]
 
 软件清单：backup 导出当前安装列表，apply 按清单装回来，clean 清缓存。
@@ -217,7 +217,7 @@ toipynb / tomd / tojpg / topng / py2html / ipynb2py / pdref）。
 补全脚本调用的底层接口，不适合人手使用。context 取
 subcommands / actions / keys / converts / plugins / state-actions /
 run-plugins / run-actions / manifest-actions / manifest-tools /
-list-targets / shells / ports。`,
+list-targets / shells / ports / julia-envs。`,
 	"migrate": `grit migrate [--from <json>] [--to <toml>] [-n] [-f]
 
 把 oxidizer 留下的 config.json 迁成 custom.toml。--from 默认在 oxidizer
@@ -265,7 +265,7 @@ func cmdInit(args []string) error {
 		p := cfg.Plugins[pname]
 		// 默认全量生成：命令暂时不在 PATH 不等于用户不需要那个别名。
 		ok := matchesOS(p.OS)
-		if ok && onlyInstalled && !pluginInstalled(p) {
+		if ok && onlyInstalled && !p.Available(pathHit) {
 			fmt.Fprintf(os.Stderr, "skip %s: %s not found in PATH\n", p.Name, requirementLabel(p))
 			ok = false
 		}
@@ -278,7 +278,7 @@ func cmdInit(args []string) error {
 
 	// custom.toml 决定 element 覆盖、备份根与启动目录，因此必须一起参与生成。
 	// 文件不存在时 custom.Load 返回空配置，首次使用不会报错。
-	cu, err := custom.Load(filepath.Join(root, "custom.toml"))
+	cu, err := loadCustom(root)
 	if err != nil {
 		return err
 	}
@@ -400,11 +400,7 @@ func cmdInit(args []string) error {
 		if !isEnabled[pname] {
 			continue
 		}
-		keys := make([]string, 0, len(p.State))
-		for k := range p.State {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := sortedKeys(p.State)
 		for _, k := range keys {
 			b.WriteString(sh.State(k, p.Name, k) + "\n")
 		}
@@ -424,13 +420,16 @@ func cmdInit(args []string) error {
 		}
 	}
 
-	if _, err = os.Stdout.WriteString(b.String()); err != nil {
+	if !check {
+		_, err = os.Stdout.WriteString(b.String())
 		return err
 	}
-
-	// 总结行只走 stderr：stdout 会被调用方 eval，混进诊断信息就是语法错误。
-	if check {
-		fmt.Fprintln(os.Stderr, "grit: "+doctor.Check(cfg, cu, root, defaultsFS).Summary())
+	// --check 的语义是 CI 门禁：不打印片段（stdout 是要 eval 的内容，
+	// 混进任何东西都不对），只校验 required 命令齐不齐，缺失时非零退出。
+	rep := doctor.Check(cfg, cu, root, defaultsFS)
+	fmt.Fprintln(os.Stderr, "grit: "+rep.Summary())
+	if len(rep.Missing) > 0 {
+		return fmt.Errorf("--check: %d required command(s) missing", len(rep.Missing))
 	}
 	return nil
 }
@@ -559,23 +558,26 @@ func firstInPath(names ...string) string {
 // 这里按各 shell 真实有效的写法实现——zsh 的 history 就是 fc，不接受 -c，
 // 所以清文件之后用 fc -R 重新装载；PowerShell 的历史落在 PSReadLine 的
 // ConsoleHost_history.txt，只 Clear-History 是清不掉磁盘上那份的。
-func historyClearLines(sh shell.Shell, isWin bool) ([]string, error) {
+// pwsh 跨平台分发，Windows 落 %APPDATA%、Linux/macOS 落 ~/.local/share，
+// 两个位置都发一条静默删除，本机命不中的那条是 no-op。
+func historyClearLines(sh shell.Shell) ([]string, error) {
 	switch sh.Name() {
 	case "pwsh":
 		return []string{
 			"Clear-History",
 			`Remove-Item -ErrorAction SilentlyContinue "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"`,
+			`Remove-Item -ErrorAction SilentlyContinue "$HOME/.local/share/powershell/PSReadLine/ConsoleHost_history.txt"`,
 			"Clear-Host",
 		}, nil
 	case "zsh":
-		path := ospath.Expand("~/.zsh_history", isWin)
+		path := ospath.Expand("~/.zsh_history", false)
 		return []string{
 			": > " + sh.Quote(path),
 			"fc -R " + sh.Quote(path),
 			"reset",
 		}, nil
 	case "bash":
-		path := ospath.Expand("~/.bash_history", isWin)
+		path := ospath.Expand("~/.bash_history", false)
 		return []string{
 			"history -c",
 			": > " + sh.Quote(path),
@@ -603,7 +605,7 @@ func exportPair(rest []string) (key, value string, err error) {
 		return "", "", fmt.Errorf("missing value for %s", rest[0])
 	}
 	key = rest[0]
-	if !validEnvKey(key) {
+	if !ospath.ValidEnvName(key) {
 		return "", "", fmt.Errorf("invalid environment variable name %q", key)
 	}
 	value = strings.Join(rest[1:], " ")
@@ -633,7 +635,7 @@ func cmdShell(args []string) error {
 	case "proxy":
 		return printProxy(sh, args[1:])
 	case "history":
-		lines, err := historyClearLines(sh, sh.Name() == "pwsh")
+		lines, err := historyClearLines(sh)
 		if err != nil {
 			return err
 		}
@@ -673,23 +675,10 @@ func profilePath(name string) (string, bool) {
 	return "", false
 }
 
-// validEnvKey 判断是否是 POSIX/Windows 通用的环境变量名：字母或下划线开头，
-// 后续仅字母、数字、下划线。这是两种 shell 都能安全用作变量名的交集。
-func validEnvKey(k string) bool {
-	if k == "" {
-		return false
-	}
-	for i, r := range k {
-		ok := r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') ||
-			(i > 0 && r >= '0' && r <= '9')
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// printProxy 输出代理环境变量。无参数表示清除，单字母表示查 custom.toml 的端口别名。
+// printProxy 输出代理环境变量。无参数表示清除；参数先查 custom.toml 的
+// proxy_ports 别名，查不到再按端口号解析。
+// 别名不再限制单字符：表里写 cl = 7890 是用户配置，按长度猜「这是别名还是端口」
+// 会让两位数端口与多字符别名互相抢语义。
 func printProxy(sh shell.Shell, args []string) error {
 	keys := []string{"https_proxy", "http_proxy", "all_proxy"}
 
@@ -702,22 +691,18 @@ func printProxy(sh shell.Shell, args []string) error {
 	}
 
 	port := args[0]
-	if len(port) < 2 {
-		cu, err := custom.Load(filepath.Join(gritRoot(sh.Name() == "pwsh"), "custom.toml"))
-		if err != nil {
-			return err
-		}
-		n, ok := cu.ProxyPorts[port]
-		if !ok {
-			return fmt.Errorf("no proxy port aliased to %q", port)
-		}
+	cu, err := loadCustom(gritRoot(sh.Name() == "pwsh"))
+	if err != nil {
+		return err
+	}
+	if n, ok := cu.ProxyPorts[port]; ok {
 		port = strconv.Itoa(n)
 	}
 	// 端口必须是 1-65535：配置里写错或直接传字符串时及早失败，
 	// 避免生成 http://127.0.0.1:-1 这类无效代理 URL。
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("invalid proxy port %q (want 1-65535)", port)
+		return fmt.Errorf("invalid proxy port %q (want 1-65535 or a name in proxy_ports)", args[0])
 	}
 	fmt.Fprintf(os.Stderr, "using proxies with port %s\n", port)
 
@@ -738,7 +723,7 @@ func cmdList(args []string) error {
 
 	switch args[0] {
 	case "aliases":
-		cu, err := custom.Load(filepath.Join(gritRoot(runtime.GOOS == "windows"), "custom.toml"))
+		cu, err := loadCustom(gritRoot(runtime.GOOS == "windows"))
 		if err != nil {
 			return err
 		}
@@ -752,34 +737,28 @@ func cmdList(args []string) error {
 		for _, name := range cfg.Order {
 			p := cfg.Plugins[name]
 			fmt.Printf("%s (%s)\n", p.Name, p.Abbr)
-			// 先算列宽：run / state 的 key 是完整命令名，长短不一（jlenvs 比 jlis 长）。
-			width := 0
-			for k := range p.Actions {
-				if n := len(p.Abbr + k); n > width {
-					width = n
-				}
+			// 列宽 = 三组命令名里最长者；run / state 的 key 是完整命令名，
+			// 长短不一（jlenvs 比 jlis 长），写死会错位。
+			actKeys, runKeys, stKeys := sortedKeys(p.Actions), sortedRunKeys(p.Run, false), sortedKeys(p.State)
+			evalKeys := sortedRunKeys(p.Run, true)
+			width := len(p.Abbr)
+			for _, k := range actKeys {
+				width = max(width, len(p.Abbr+k))
 			}
-			for k := range p.Run {
-				if len(k) > width {
-					width = len(k)
-				}
+			for _, k := range append(runKeys, append(stKeys, evalKeys...)...) {
+				width = max(width, len(k))
 			}
-			for k := range p.State {
-				if len(k) > width {
-					width = len(k)
-				}
-			}
-			for _, k := range sortedKeys(p.Actions) {
+			for _, k := range actKeys {
 				fmt.Printf("  %-*s %-4s %s\n", width, p.Abbr+k, "exec", p.Actions[k])
 			}
-			for _, k := range sortedRunKeys(p.Run, false) {
+			for _, k := range runKeys {
 				fmt.Printf("  %-*s %-4s grit run %s %s\n", width, k, "run", p.Name, k)
 			}
-			for _, k := range sortedRunKeys(p.Run, true) {
+			for _, k := range evalKeys {
 				// eval 通道：执行器只打印 shell 代码，改环境的是父 shell。
 				fmt.Printf("  %-*s %-4s grit run %s %s  [eval]\n", width, k, "run", p.Name, k)
 			}
-			for _, k := range sortedKeys(p.State) {
+			for _, k := range stKeys {
 				// state 的 key 已经是完整命令名。
 				fmt.Printf("  %-*s %-4s %s\n", width, k, "state", p.State[k])
 			}
@@ -816,12 +795,7 @@ func cmdList(args []string) error {
 		// 先算列宽：file 带 {slot} 时长度不一，写死会错位。
 		wFile, wDump := 0, 0
 		for _, m := range cfg.Manifests {
-			if n := len(m.File); n > wFile {
-				wFile = n
-			}
-			if n := len(m.Dump); n > wDump {
-				wDump = n
-			}
+			wFile, wDump = max(wFile, len(m.File)), max(wDump, len(m.Dump))
 		}
 		for _, m := range cfg.Manifests {
 			clean := ""
@@ -870,14 +844,7 @@ func cmdList(args []string) error {
 	return nil
 }
 
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 // sortedRunKeys 取出 [run] 表里属于指定通道的 key，已排序。
 // state 为真的是 eval 通道（执行器只打印 shell 代码），其余直接执行。
@@ -888,7 +855,7 @@ func sortedRunKeys(m map[string]config.Run, state bool) []string {
 			out = append(out, k)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
@@ -928,6 +895,15 @@ func gritRoot(isWin bool) string {
 		return ospath.Norm(filepath.Dir(exe), isWin)
 	}
 	return ""
+}
+
+// loadCustom 读取 root 下的 custom.toml。root 为空时立即失败：
+// 拼出相对路径会让配置来源随当前工作目录漂移，读到仓库副本或空表都是错的。
+func loadCustom(root string) (*custom.Config, error) {
+	if root == "" {
+		return nil, fmt.Errorf("cannot locate the grit config directory; set $GRIT")
+	}
+	return custom.Load(filepath.Join(root, "custom.toml"))
 }
 
 // cmdFile 实现 L2：四个文件动作，纯 IO，不依赖 shell。
@@ -1260,6 +1236,16 @@ func cmdConv(args []string) error {
 	}
 	cv, ok := cfg.ConvertFor(name, inExt)
 	if !ok {
+		// 名字存在但输入扩展名对不上时，说清楚要什么，不要甩一句 unknown。
+		var want []string
+		for _, c := range cfg.Converts {
+			if c.Name == name && c.InExt != "" {
+				want = append(want, "."+c.InExt)
+			}
+		}
+		if len(want) > 0 {
+			return fmt.Errorf("conversion %q needs one of these inputs: %s", name, strings.Join(want, ", "))
+		}
 		return fmt.Errorf("unknown conversion %q (see `grit list conv`)", name)
 	}
 	if !matchesOS(cv.OS) {
@@ -1395,18 +1381,6 @@ func pathHit(name string) bool {
 	return err == nil
 }
 
-// backendPair 解析插件声明的后端，返回「管理端」与「激活端」程序名。
-func backendPair(p *config.Plugin) (manage, act string, found bool) {
-	return p.BackendPair(pathHit)
-}
-
-// pluginInstalled 是「这个插件在本机能不能跑」的唯一口径：
-// 声明了 [backend] 就按后端族里任一成员判定，否则按 requires。
-// 平台过滤留给调用方——init 看目标 shell，doctor 看宿主系统，两者不是一回事。
-func pluginInstalled(p *config.Plugin) bool {
-	return p.Available(pathHit)
-}
-
 // renderPluginTemplate 是 [actions] / [state] 模板的统一渲染入口：
 // 先解后端与环境槽位，再交给 renderTemplate 处理 {shell} / {self} / {0}。
 func renderPluginTemplate(sh shell.Shell, p *config.Plugin, cu *custom.Config, isWin bool, tmpl string, args []string) (string, error) {
@@ -1436,10 +1410,11 @@ func expandBackend(tmpl string, p *config.Plugin) (string, error) {
 	if !strings.Contains(tmpl, "{backend}") && !strings.Contains(tmpl, "{backend:act}") {
 		return tmpl, nil
 	}
-	manage, act, _ := backendPair(p)
+	manage, act, _ := p.BackendPair(pathHit)
 	if manage == "" || act == "" {
 		return "", fmt.Errorf("plugin %q: backend probe resolved to an empty program name", p.Name)
 	}
+	// {backend:act} 是 {backend} 的前缀扩展，必须先替换，否则剩 "act}" 残段。
 	out := strings.ReplaceAll(tmpl, "{backend:act}", act)
 	return strings.ReplaceAll(out, "{backend}", manage), nil
 }
@@ -1569,12 +1544,12 @@ func runJulia(op string, args []string) error {
 	if err := f.parse(args); err != nil {
 		return err
 	}
-	envName := f.value("env")
+	env := f.value("env")
 	pkgs := f.Pos
 
 	switch op {
 	case juliamgr.OpActivate:
-		name := envName
+		name := env
 		if len(pkgs) > 0 {
 			name = pkgs[0]
 		}
@@ -1624,7 +1599,7 @@ func runJulia(op string, args []string) error {
 	}
 
 	// 优先级：--env > 当前 shell 已激活的 JULIA_PROJECT > 版本默认环境。
-	spec := envName
+	spec := env
 	switch {
 	case spec != "":
 		if spec, err = juliamgr.Resolve(spec, cu, isWin); err != nil {
@@ -1764,7 +1739,7 @@ func cmdDoctor(args []string) error {
 		}
 	}
 	if len(rep.Missing) == 0 {
-		fmt.Printf("\nall %d required command(s) available.\n", plugins)
+		fmt.Printf("\nchecked %d plugin(s): all required commands available.\n", plugins)
 		return nil
 	}
 	fmt.Printf("\n%d of %d plugin(s) miss a required command; `grit init --only-installed` skips them.\n",
@@ -1780,9 +1755,7 @@ func printDoctor(rep doctor.Report, root string) {
 	fmt.Printf("grit doctor — %s\n", root)
 	width := 0
 	for _, e := range rep.Entries {
-		if len(e.Name) > width {
-			width = len(e.Name)
-		}
+		width = max(width, len(e.Name))
 	}
 	scope := ""
 	for _, e := range rep.Entries {

@@ -239,3 +239,14 @@ func TestCandidatesRunCoversEnvActions(t *testing.T) {
 		t.Fatalf("run-actions: got %v", acts)
 	}
 }
+
+// NeedsConfig / NeedsCustom 承诺「返回 false 时传 nil 也安全」。补全在用户
+// shell 里每次 TAB 都执行，任何上下文对 nil cfg/cu 都必须退化成空候选，
+// 一次 panic 就是一次 TAB 失败。这里把所有上下文都过一遍。
+func TestCandidatesNilSafe(t *testing.T) {
+	for _, ctx := range Contexts() {
+		if _, err := Candidates(ctx, nil, nil, "nonexistent-plugin"); err != nil {
+			t.Fatalf("ctx %s: %v", ctx, err)
+		}
+	}
+}

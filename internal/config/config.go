@@ -4,10 +4,11 @@ package config
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -282,7 +283,7 @@ func Load(fsys fs.FS, dir string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(matches)
+	slices.Sort(matches)
 	for _, m := range matches {
 		var p Plugin
 		if err := readTOML(fsys, m, &p); err != nil {
@@ -328,10 +329,11 @@ var knownOS = map[string]bool{
 
 // validateOSFields 扫描三类带 os 限定的声明。空值表示全平台，不校验。
 func (c *Config) validateOSFields() error {
+	known := strings.Join(slices.Sorted(maps.Keys(knownOS)), ", ")
 	for _, a := range c.Aliases {
 		if a.OS != "" && !knownOS[a.OS] {
 			return fmt.Errorf("aliases.toml: alias %q has unknown os %q (use one of %s, or omit it for all platforms)",
-				a.Name, a.OS, strings.Join(sortedKnownOS(), ", "))
+				a.Name, a.OS, known)
 		}
 	}
 	for _, cv := range c.Converts {
@@ -363,14 +365,6 @@ func osScopesDisjoint(existing []string, want string) bool {
 	return true
 }
 
-func sortedKnownOS() []string {
-	out := make([]string, 0, len(knownOS))
-	for k := range knownOS {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
 func (p *Plugin) validate(file string) error {
 	if p.Name == "" {
 		return fmt.Errorf("%s: missing name", file)
@@ -648,10 +642,18 @@ func (c *Config) validate() error {
 		seen[a.Name] = "aliases.toml"
 		aliasOS[a.Name] = append(aliasOS[a.Name], a.OS)
 	}
+	exported := map[string]bool{}
 	for _, e := range c.Exports {
 		if e.Key == "" || e.Value == "" {
 			return fmt.Errorf("aliases.toml: export with empty key or value")
 		}
+		// 同键同平台的重复 export 会生成两条赋值、后一条赢——多半是改值时
+		// 忘了删旧条，静默的「谁赢」比加载期报错难排查，直接拒绝。
+		k := e.Key + "|" + e.OS
+		if exported[k] {
+			return fmt.Errorf("aliases.toml: duplicate export %q (os %q)", e.Key, e.OS)
+		}
+		exported[k] = true
 	}
 	for _, name := range c.Order {
 		p := c.Plugins[name]

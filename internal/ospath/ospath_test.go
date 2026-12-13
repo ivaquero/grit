@@ -29,6 +29,31 @@ func TestExpandTilde(t *testing.T) {
 }
 
 // 相对路径基于用户主目录展开，与 grit 原有语义一致。
+func TestToSlash(t *testing.T) {
+	if got := ToSlash(`D:\a\b`); got != "D:/a/b" {
+		t.Fatalf("got %q", got)
+	}
+	if got := ToSlash("a/b"); got != "a/b" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestValidEnvName(t *testing.T) {
+	// 含 shell 元字符的名字必须在生成代码前拒绝（原 main.validEnvKey 用例并入）。
+	ok := []string{"PATH", "GRIT_SHELL", "_x", "a1_B2"}
+	for _, s := range ok {
+		if !ValidEnvName(s) {
+			t.Fatalf("%q should be valid", s)
+		}
+	}
+	bad := []string{"", "1ABC", "A=1;echo pwned", "A-B", "A B", "A.B", "A[0]", "ß"}
+	for _, s := range bad {
+		if ValidEnvName(s) {
+			t.Fatalf("%q should be invalid", s)
+		}
+	}
+}
+
 func TestExpandRelative(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

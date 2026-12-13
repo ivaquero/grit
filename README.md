@@ -369,7 +369,7 @@ jeq = { runner = "julia", op = "deactivate", state = true }
 ```sh
 grit init --shell bash            # 生成 shell 集成，供 eval / source
 grit init --shell bash --only-installed   # 只生成依赖已安装的插件
-grit init --shell bash --check    # 额外在 stderr 汇总缺失的 required 命令
+grit init --shell bash --check    # 不打印片段，required 命令缺失时退出码 1（CI 门禁）
 grit init --shell pwsh
 grit state conda ceat kaggle      # 打印 shell 代码，由调用方 eval
 grit state proxy pxy c            # 按别名设置代理；无参数则清除

@@ -118,7 +118,13 @@ func Run(opt Options) error {
 	ver := strings.TrimPrefix(tag, "v")
 
 	if !opt.Force && Compare(opt.Current, ver) >= 0 {
-		fmt.Fprintf(opt.Out, "grit: %s is up to date (latest %s)\n", opt.Current, tag)
+		if opt.Version != "" {
+			// 显式指定的版本不比当前新：多半是想降级或重装，"up to date" 会误导，
+			// 直接把下一步该做什么说出来。
+			fmt.Fprintf(opt.Out, "grit: target %s is not newer than %s; pass -f to reinstall\n", tag, opt.Current)
+		} else {
+			fmt.Fprintf(opt.Out, "grit: %s is up to date (latest %s)\n", opt.Current, tag)
+		}
 		return nil
 	}
 	fmt.Fprintf(opt.Out, "grit: %s -> %s\n", opt.Current, tag)
@@ -210,7 +216,9 @@ func fetchRelease(client *http.Client, api, repo, want string) (*release, error)
 		return &rel, nil
 	}
 
-	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=30", api, repo)
+	// per_page 取满：如果仓库里预发布比 30 个正式版还密，
+	// 翻不到的那一页里可能藏着真正的「最新正式版」。
+	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=100", api, repo)
 	var list []release
 	if err := getJSON(client, endpoint, &list); err != nil {
 		if isNotFound(err) {
@@ -241,17 +249,14 @@ func isStableTag(tag string) bool {
 	}
 	core := strings.TrimPrefix(tag, "v")
 	parts := strings.Split(core, ".")
-	if len(parts) == 0 || len(parts) > 3 {
+	if len(parts) > 3 {
 		return false
 	}
-	for i, part := range parts {
-		if part == "" {
-			return false
-		}
+	for _, part := range parts {
+		// Atoi 同时拒绝空串（"v1..2"）与非数字（"v1.x"）。
 		if _, err := strconv.Atoi(part); err != nil {
 			return false
 		}
-		_ = i
 	}
 	return true
 }

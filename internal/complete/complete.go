@@ -61,28 +61,34 @@ func NeedsCustom(ctx string) bool {
 
 // Candidates 返回某个上下文下的候选值。
 // extra 用于需要额外参数的上下文：state-actions 取插件名。
+// cfg / cu 允许为 nil：NeedsConfig / NeedsCustom 的承诺在这里统一兑现，
+// 空表退化成空候选而不是 panic，调用方不需要逐 case 判空。
 func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...string) ([]string, error) {
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	if cu == nil {
+		cu = &custom.Config{}
+	}
 	switch ctx {
 	case "subcommands":
-		return append([]string(nil), subcommands...), nil
+		return slices.Clone(subcommands), nil
 	case "actions":
-		return append([]string(nil), fileActions...), nil
+		return slices.Clone(fileActions), nil
 	case "manifest-actions":
-		return append([]string(nil), manifestActions...), nil
+		return slices.Clone(manifestActions), nil
+	case "list-targets":
+		return slices.Clone(listTargets), nil
+	case "shells":
+		return []string{"bash", "zsh", "pwsh"}, nil
+
 	case "manifest-tools":
-		if cfg == nil {
-			return nil, nil
-		}
 		out := make([]string, 0, len(cfg.Manifests))
 		for _, m := range cfg.Manifests {
 			out = append(out, m.Tool)
 		}
 		slices.Sort(out)
 		return out, nil
-	case "list-targets":
-		return append([]string(nil), listTargets...), nil
-	case "shells":
-		return []string{"bash", "zsh", "pwsh"}, nil
 
 	case "keys":
 		return elementKeys(cfg), nil
@@ -120,39 +126,26 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 		slices.Sort(out)
 		return out, nil
 
-	case "run-actions":
+	case "run-actions", "state-actions":
 		// 第二层要插件名；缺失时静默返回空，避免打断用户输入。
-		if len(extra) == 0 || cfg == nil {
+		if len(extra) == 0 {
 			return nil, nil
 		}
 		p, ok := cfg.Plugin(extra[0])
 		if !ok {
 			return nil, nil
+		}
+		if ctx == "state-actions" {
+			return slices.Sorted(maps.Keys(p.State)), nil
 		}
 		// run 的 key 就是完整命令名，不需要再拼 abbr。
 		// [actions] 的 key 也要一起给出：含环境槽位的动作（cls / cup 这类）
 		// 在 grit init 里生成的别名就是 `grit run <plugin> <key>`，
 		// 只列 [run] 会让 TAB 漏掉这些实际能用的入口。
-		out := make([]string, 0, len(p.Run)+len(p.Actions))
-		for k := range p.Run {
-			out = append(out, k)
-		}
-		for k := range p.Actions {
-			out = append(out, k)
-		}
+		out := slices.Sorted(maps.Keys(p.Run))
+		out = append(out, slices.Sorted(maps.Keys(p.Actions))...)
 		slices.Sort(out)
 		return slices.Compact(out), nil
-
-	case "state-actions":
-		// 没有插件名时静默返回空：补全过程里报错只会打断用户输入。
-		if len(extra) == 0 || cfg == nil {
-			return nil, nil
-		}
-		p, ok := cfg.Plugin(extra[0])
-		if !ok {
-			return nil, nil
-		}
-		return slices.Sorted(maps.Keys(p.State)), nil
 
 	case "julia-envs":
 		return juliamgr.ShortcutNames(cu, runtime.GOOS == "windows"), nil

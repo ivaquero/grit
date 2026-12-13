@@ -12,11 +12,11 @@ grit <子命令> -h          # 单命令用法（含开关说明，退出码 0�
 | 退出码 | 含义 | 例子 |
 | --- | --- | --- |
 | 0 | 成功，或 `help` 这类查询 | `grit help`、`grit file -h` |
-| 1 | 运行期失败：参数值不认识、前置文件缺失、`--check` 发现不一致 | `grit file bogus`、`grit bench`（无 hyperfine） |
+| 1 | 运行期失败：参数值不认识、前置文件缺失、`grit init --check` 缺 required 命令 | `grit file bogus`、`grit bench`（无 hyperfine） |
 | 2 | 用法错误：子命令名不存在 | `grit not-a-command` |
 
 这套约定的意义在于**可以被脚本安全使用**：`grit state ... && ...` 的短路真实反映
-状态是否改变；`grit init --check || git diff --exit-code` 能当 CI 门禁。
+状态是否改变；`grit init --check` 缺命令时非零退出，能直接当 CI 门禁。
 
 ## 输出通道
 
@@ -33,12 +33,12 @@ rc 文件。唯一例外是 `manifest -n` 这类刻意打印「将要执行什�
 
 ```bash
 grit init --shell bash --only-installed >> ~/.bashrc
-grit init --shell zsh  --check          # 只比较，不改文件，CI 用
+grit init --shell zsh  --check          # 不打印片段，只校验环境齐不齐，CI 用
 ```
 
-- `--shell <bash|zsh|pwsh>`：省略时先看 `$GRIT_SHELL`，再从父进程推断。
+- `--shell <bash|zsh|pwsh>`：省略时先看 `$GRIT_SHELL`，再回退 bash。
 - `--only-installed`：跳过 `requires` 里声明的命令不存在的条目。
-- `--check`：不打印片段，仅报告 stdout 与目标文件是否一致。
+- `--check`：不打印片段，只在 stderr 汇报 required 命令是否齐备；缺失时退出码 1。
 
 片段头部会写明生成来源与命令，方便发现「谁改了它」。
 
@@ -63,11 +63,10 @@ grit init --shell zsh  --check          # 只比较，不改文件，CI 用
 
 | 子命令 | 作用 |
 | --- | --- |
-| `proxy <on|off|status|port>` | 会话代理；端口列表来自 `custom.toml` 的 `proxy_ports` |
-| `env <key> [value]` | 会话环境变量 |
+| `proxy [port\|alias]` | 会话代理；无参数清除，别名查 `custom.toml` 的 `proxy_ports` |
 | `export [-d <default>] <key> [value...]` | 打印一条 export；值为空时回落到 `-d` |
 | `profile` | 打印当前 shell 的 rc source 行 |
-| `history [-a]` | 清理历史；`-a` 连同历史文件一起截断 |
+| `history` | 清理历史，连同历史文件一起截断 |
 
 `export -d` 存在的理由是 ollama 的四个 setter（`ol_host` 等）需要
 「不传参数就用默认值」，而 oxidizer 是在脚本里手写 `$env:X = if (...)`。
@@ -76,15 +75,16 @@ grit init --shell zsh  --check          # 只比较，不改文件，CI 用
 
 ### grit file \<backup|restore|catalyze|propagate|edit|browse\> [-n] [-t] \<key\>…
 
-围绕注册表操作配置文件。`<key>` 既接受 element 键（`g`、`grc`、`gi`），
-也接受绝对/相对路径。
+围绕注册表操作配置文件。`<key>` 取 element 键（`g`、`grc`、`gi`）；
+未知键跳过并说明原因，不会被猜成路径。
 
 - `catalyze` = 用 `defaults/files/` 的内置模板生成文件（等价 oxidizer 的 `OXYGEN` 生成命令）。
 - `propagate` = 备份区 → 用户目录的「同步」；`restore` 是「还原」，两者方向相同、语义不同。
-- `-t` 把作用域从单个键扩展到该 element 名下的全部键。
+- `-t` 仅 edit：改用终端编辑器 `$EDITOR_T`（默认 vi），而不是 `$EDITOR`。
 - `-n` 全程 dry-run。
 
-写入用户目录前自动备份，因此 `restore` 与误操作不会造成不可逆损失。
+`restore` / `propagate` / `catalyze` 直接覆盖用户目录里的目标，**不会**先自动快照——
+怕覆盖的内容还有用，就先 `grit file backup <key>` 一次再操作。
 
 ### grit manifest \<backup|apply|clean\> \<tool\> [slot] [-n]
 

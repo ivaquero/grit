@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ivaquero/grit/internal/custom"
@@ -17,7 +16,8 @@ import (
 //      避免每个命令各推一遍、甚至写死 gritRoot(false) 造成不一致。
 
 // flagSet 是最小但一致的参数解析器。规则对所有子命令统一：
-//   - 已登记的 flag（含别名）按 bool / value 两类消费；
+//   - 已登记的 flag（含别名）按 bool / value 两类消费，value 类同时接受
+//     `--flag value` 与 `--flag=value` 两种写法；
 //   - 其余 token 收进 Pos（位置参数）；
 //   - 未登记、且以 "-" 开头的 token（长度 > 1）视为拼写错误直接报错，
 //     这正是此前「有的命令忽略未知 flag、有的报错」被统一的地方；
@@ -87,6 +87,16 @@ func (f *flagSet) parse(args []string) error {
 			return nil
 		}
 		kind, known := f.tokenKind[a]
+		inline, hasInline := "", false
+		if !known {
+			// --shell=bash / -s=bash 与 --shell bash 等价。等号在 j>1 处切分
+			// 才认定是 flag=value 写法，"=x" 或 "-=x" 这类畸形输入照旧走报错。
+			if j := strings.IndexByte(a, '='); j > 1 {
+				if k2, ok2 := f.tokenKind[a[:j]]; ok2 {
+					a, inline, hasInline, kind, known = a[:j], a[j+1:], true, k2, true
+				}
+			}
+		}
 		if !known {
 			if len(a) > 1 && a[0] == '-' {
 				return fmt.Errorf("unknown flag %q", a)
@@ -95,6 +105,13 @@ func (f *flagSet) parse(args []string) error {
 			continue
 		}
 		if kind == kindFlagValue {
+			if hasInline {
+				if inline == "" {
+					return fmt.Errorf("%s needs a value", a)
+				}
+				f.vals[f.tokenName[a]] = inline
+				continue
+			}
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s needs a value", a)
 			}
@@ -108,6 +125,9 @@ func (f *flagSet) parse(args []string) error {
 			f.vals[f.tokenName[a]] = args[i+1]
 			i++
 			continue
+		}
+		if hasInline {
+			return fmt.Errorf("flag %q is a switch, it takes no value", a)
 		}
 		f.bools[f.tokenName[a]] = true
 	}
@@ -154,7 +174,7 @@ func resolveContext(shellName string) (*runtimeContext, error) {
 	}
 	isWin := sh.Name() == "pwsh"
 	root := gritRoot(isWin)
-	cu, err := custom.Load(filepath.Join(root, "custom.toml"))
+	cu, err := loadCustom(root)
 	if err != nil {
 		return nil, err
 	}

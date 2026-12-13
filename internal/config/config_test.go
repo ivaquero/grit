@@ -259,6 +259,45 @@ key = "EDITOR"
 	}
 }
 
+// 同键同平台的重复 export 会生成两条赋值、后一条静默覆盖前一条——
+// 多半是改值忘了删旧条，必须在加载期拒绝。
+func TestLoadRejectsDuplicateExport(t *testing.T) {
+	fsys := fstest.MapFS{
+		"d/aliases.toml": &fstest.MapFile{Data: []byte(`
+[[export]]
+key = "EDITOR"
+value = "code"
+
+[[export]]
+key = "EDITOR"
+value = "nvim"
+`)},
+		"d/registry.toml": &fstest.MapFile{Data: []byte("")},
+	}
+	if _, err := Load(fsys, "d"); err == nil ||
+		!strings.Contains(err.Error(), "duplicate export") {
+		t.Fatalf("got %v", err)
+	}
+
+	// 不同平台同键是合法的分平台默认值。
+	fsysOK := fstest.MapFS{
+		"d/aliases.toml": &fstest.MapFile{Data: []byte(`
+[[export]]
+key = "EDITOR"
+value = "code"
+
+[[export]]
+key = "EDITOR"
+value = "vi"
+os = "linux"
+`)},
+		"d/registry.toml": &fstest.MapFile{Data: []byte("")},
+	}
+	if _, err := Load(fsysOK, "d"); err != nil {
+		t.Fatalf("per-os exports must stay valid: %v", err)
+	}
+}
+
 // pluginTOML 拼一份最小插件声明。与 manifestTOML 同样的理由：
 // 用单行参数拼装，别让 TOML 的引号和 Go 的反引号串打架。
 func pluginTOML(lines ...string) string {

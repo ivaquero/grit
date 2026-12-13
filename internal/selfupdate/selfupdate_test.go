@@ -248,6 +248,31 @@ func TestRunSkipsWhenUpToDate(t *testing.T) {
 	}
 }
 
+// 显式 --version 指向不比当前新的 tag 时，文案要说「not newer + -f」，
+// 而不是把用户点名要的版本报成「up to date (latest ...)」。
+func TestRunExplicitVersionNotNewer(t *testing.T) {
+	const name = "grit_1.2.3_linux_amd64.tar.gz"
+	archive := tarGz(t, "grit", []byte("new"))
+	srv, rec := newServer(t, "v1.2.3", name, archive, sumsFor(name, archive))
+
+	var out bytes.Buffer
+	exe := newExecutable(t, "grit", "old")
+	err := Run(Options{
+		Repo: "o/r", Current: "1.2.3", Version: "1.2.3", Out: &out,
+		APIBase: srv.URL, GOOS: "linux", GOARCH: "amd64",
+		Executable: exe, Client: srv.Client(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "not newer") || strings.Contains(out.String(), "up to date") {
+		t.Fatalf("message = %q", out.String())
+	}
+	if rec.get("/dl/"+name) != 0 {
+		t.Fatal("archive should not be downloaded without -f")
+	}
+}
+
 // 校验和不匹配必须拒绝安装，且不能动旧二进制。
 func TestRunRejectsBadChecksum(t *testing.T) {
 	const name = "grit_1.2.3_linux_amd64.tar.gz"

@@ -309,27 +309,43 @@ func TestResolveShellPrecedence(t *testing.T) {
 	}
 }
 
-// L3: 环境变量名含 shell 元字符时必须在生成代码前拒绝。
-func TestValidEnvKey(t *testing.T) {
-	good := []string{"PATH", "GRIT_SHELL", "_x", "a1_B2"}
-	bad := []string{"", "1ABC", "A=1;echo pwned", "A-B", "A B", "A.B", "A[0]"}
-	for _, k := range good {
-		if !validEnvKey(k) {
-			t.Fatalf("validEnvKey(%q) = false, want true", k)
-		}
-	}
-	for _, k := range bad {
-		if validEnvKey(k) {
-			t.Fatalf("validEnvKey(%q) = true, want false", k)
-		}
-	}
-}
-
 // L2: 值型 flag 漏写值时不得吞掉下一个 flag。
 func TestFlagSetValueDoesNotEatNextFlag(t *testing.T) {
 	f := newFlagSet().Value("shell", "-s").Bool("check")
 	if err := f.parse([]string{"--shell", "--check"}); err == nil {
 		t.Fatal("parser swallowed --check as the value of --shell")
+	}
+}
+
+// L3: flag=value 与 flag value 必须同解；bool 开关带值要拒绝；
+// 畸形输入（"=x"、"-=x"）不能被误认成赋值语法。
+func TestFlagSetEqualsSyntax(t *testing.T) {
+	f := newFlagSet().Value("shell", "-s").Bool("check")
+	if err := f.parse([]string{"--shell=bash"}); err != nil {
+		t.Fatalf("--shell=bash rejected: %v", err)
+	}
+	if f.value("shell") != "bash" {
+		t.Fatalf("value = %q, want bash", f.value("shell"))
+	}
+	f2 := newFlagSet().Value("shell", "-s").Bool("check")
+	if err := f2.parse([]string{"-s=zsh"}); err != nil || f2.value("shell") != "zsh" {
+		t.Fatalf("short form with =: err=%v value=%q", err, f2.value("shell"))
+	}
+	f3 := newFlagSet().Value("shell", "-s").Bool("check")
+	if err := f3.parse([]string{"--check=true"}); err == nil {
+		t.Fatal("bool flag with value must be rejected, not guessed")
+	}
+	f4 := newFlagSet().Value("shell", "-s").Bool("check")
+	if err := f4.parse([]string{"=bash"}); err != nil {
+		t.Fatalf("bare =value is not a flag token: %v", err)
+	}
+	if len(f4.Pos) != 1 || f4.Pos[0] != "=bash" {
+		t.Fatalf("=bash should land in positional args, got %v", f4.Pos)
+	}
+	// --shell= 空值等价于漏写值。
+	f5 := newFlagSet().Value("shell", "-s")
+	if err := f5.parse([]string{"--shell="}); err == nil {
+		t.Fatal("empty inline value must be rejected")
 	}
 }
 
@@ -491,26 +507,27 @@ func condaPlugin() *config.Plugin {
 }
 
 // 探测顺序、可用性口径、以及「缺什么」这句文案都要跟着 [backend] 走。
+// 判定函数直接用 config 的方法 + pathHit 注入，不再经过已删的 main 层薄包装。
 func TestBackendProbeDrivesAvailability(t *testing.T) {
 	withFakePath(t, "conda")
-	manage, act, found := backendPair(condaPlugin())
+	manage, act, found := condaPlugin().BackendPair(pathHit)
 	if manage != "conda" || act != "conda" || !found {
 		t.Fatalf("conda only: %s / %s / %v", manage, act, found)
 	}
 	// 只装 micromamba 的机器不能再被判成「conda 未安装」。
-	if !pluginInstalled(condaPlugin()) {
+	if !condaPlugin().Available(pathHit) {
 		t.Fatal("conda present must be installed")
 	}
 	withFakePath(t, "mamba")
-	manage, act, found = backendPair(condaPlugin())
+	manage, act, found = condaPlugin().BackendPair(pathHit)
 	if manage != "mamba" || act != "conda" || !found {
 		t.Fatalf("mamba must manage itself but activate via conda: %s / %s", manage, act)
 	}
 	withFakePath(t)
-	if _, _, found = backendPair(condaPlugin()); found {
+	if _, _, found = condaPlugin().BackendPair(pathHit); found {
 		t.Fatal("nothing installed must not report found")
 	}
-	if pluginInstalled(condaPlugin()) {
+	if condaPlugin().Available(pathHit) {
 		t.Fatal("nothing installed must not be installed")
 	}
 	if got := requirementLabel(condaPlugin()); !strings.Contains(got, "micromamba") {
@@ -520,7 +537,7 @@ func TestBackendProbeDrivesAvailability(t *testing.T) {
 	// 没声明 [backend] 的插件仍按 requires 判定。
 	plain := &config.Plugin{Name: "brew", Abbr: "b", Requires: "brew"}
 	withFakePath(t, "conda")
-	if pluginInstalled(plain) {
+	if plain.Available(pathHit) {
 		t.Fatal("brew is not on PATH here")
 	}
 	if requirementLabel(plain) != "brew" {
@@ -767,7 +784,7 @@ func TestBenchArgvUserFlagsWin(t *testing.T) {
 
 // ccc 的三条语句各 shell 不同，写错一条就会把用户的历史文件留在原地。
 func TestHistoryClearLinesPerShell(t *testing.T) {
-	bashLines, err := historyClearLines(mustShell(t, "bash"), false)
+	bashLines, err := historyClearLines(mustShell(t, "bash"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +795,7 @@ func TestHistoryClearLinesPerShell(t *testing.T) {
 		t.Fatalf("bash truncation = %q", bashLines[1])
 	}
 
-	zshLines, err := historyClearLines(mustShell(t, "zsh"), false)
+	zshLines, err := historyClearLines(mustShell(t, "zsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +809,7 @@ func TestHistoryClearLinesPerShell(t *testing.T) {
 		t.Fatalf("zsh lines = %v", zshLines)
 	}
 
-	pwLines, err := historyClearLines(mustShell(t, "pwsh"), true)
+	pwLines, err := historyClearLines(mustShell(t, "pwsh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,6 +820,11 @@ func TestHistoryClearLinesPerShell(t *testing.T) {
 	// 落盘历史的路径要由 PowerShell 自己展开，所以 $env: 必须留在双引号里。
 	if !strings.Contains(joined, `"$env:APPDATA`) {
 		t.Fatalf("pwsh must let the shell expand APPDATA: %v", pwLines)
+	}
+	// pwsh 跨平台分发，Linux/macOS 上历史在 ~/.local/share；只删 APPDATA
+	// 那行在这两个平台上是静默 no-op，历史实际上清不掉。
+	if !strings.Contains(joined, `"$HOME/.local/share`) {
+		t.Fatalf("pwsh must also clear the unix history location: %v", pwLines)
 	}
 }
 
