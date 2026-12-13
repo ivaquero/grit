@@ -65,10 +65,12 @@ jobs:
         run: |
           set -euo pipefail
           version="${TAG#v}"
-          zip="grit_${version}_windows_amd64.zip"
-          sha=$(grep -F "  ${zip}" dist/sha256sums.txt | cut -d' ' -f1)
-          if [ -z "$sha" ]; then
-            echo "no checksum for ${zip}" >&2
+          zip64="grit_${version}_windows_amd64.zip"
+          ziparm="grit_${version}_windows_arm64.zip"
+          sha64=$(grep -F "  ${zip64}" dist/sha256sums.txt | cut -d' ' -f1)
+          shaarm=$(grep -F "  ${ziparm}" dist/sha256sums.txt | cut -d' ' -f1)
+          if [ -z "$sha64" ] || [ -z "$shaarm" ]; then
+            echo "missing checksum for ${zip64} or ${ziparm}" >&2
             exit 1
           fi
 
@@ -80,8 +82,12 @@ jobs:
             "license": "GPL-3.0-or-later",
             "architecture": {
               "64bit": {
-                "url": "https://github.com/${REPO}/releases/download/${TAG}/${zip}",
-                "hash": "${sha}"
+                "url": "https://github.com/${REPO}/releases/download/${TAG}/${zip64}",
+                "hash": "${sha64}"
+              },
+              "arm64": {
+                "url": "https://github.com/${REPO}/releases/download/${TAG}/${ziparm}",
+                "hash": "${shaarm}"
               }
             },
             "bin": "grit.exe",
@@ -92,6 +98,9 @@ jobs:
               "architecture": {
                 "64bit": {
                   "url": "https://github.com/${REPO}/releases/download/v\$version/grit_\$version_windows_amd64.zip"
+                },
+                "arm64": {
+                  "url": "https://github.com/${REPO}/releases/download/v\$version/grit_\$version_windows_arm64.zip"
                 }
               }
             }
