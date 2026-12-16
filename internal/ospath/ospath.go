@@ -158,6 +158,35 @@ func Join(base, rel string, isWin bool) string {
 	return p
 }
 
+// RealPath 把路径解析成绝对路径并尽量跟随符号链接，用于归属/等价判定。
+// 目标文件可能尚不存在（写入前的 dst），此时解析最近的存在祖先再拼回剩余段；
+// 这样指向目录外的符号链接仍能显出真实落点。任何无法解析的情况退回绝对路径，
+// 绝不返回空——归属判定宁可保守拒绝，也不能静默放行。
+func RealPath(p string) string {
+	abs, err := filepath.Abs(filepath.Clean(p))
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(resolved)
+	}
+	cur := abs
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			parts := append([]string{filepath.Base(cur)}, tail...)
+			return filepath.Clean(filepath.Join(append([]string{resolved}, parts...)...))
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+	}
+	return abs
+}
+
 // Within 判断 target 是否位于 base 之下（含 base 本身，不含同级）。
 // Windows 文件系统大小写不敏感：filepath.Rel 不做大小写折叠，
 // 会让 C:\Users\Foo\Code 与 c:\users\foo\Code\Cache 被误判为不相关，

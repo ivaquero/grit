@@ -105,7 +105,7 @@ func main() {
 func usage() { usageTo(os.Stderr) }
 
 func usageTo(w io.Writer) {
-	fmt.Fprint(w, `grit — declarative shell and dotfile assembler
+	fmt.Fprintf(w, `grit — declarative shell and dotfile assembler
 
   grit init --shell <bash|zsh|pwsh> [--only-installed] [--check]
                                     generate shell integration
@@ -116,7 +116,7 @@ func usageTo(w io.Writer) {
   grit file <backup|restore|catalyze|propagate|edit|browse> [-n] [-t] <key>...
   grit manifest <backup|apply|clean> <tool> [slot] [-n]
                                     install-list backup, restore and cleanup
-  grit hash <md5|sha1|sha256|sha512> [file...]
+  grit hash <%s> [file...]
                                     file digests, identical output in every shell
   grit bench [hyperfine flags]      time loading the current shell profile
   grit doctor [--strict]            check required commands and references
@@ -130,7 +130,7 @@ func usageTo(w io.Writer) {
   grit version | help
 
 Run "grit <command> -h" for one command's usage.
-`)
+`, strings.Join(digest.Names(), "|"))
 }
 
 // subUsage 支撑 `grit <子命令> -h`：把总用法原样再打一遍没有信息量，
@@ -178,7 +178,7 @@ var subUsage = map[string]string{
 <tool> 取 defaults/manifest.toml 的段名（conda julia npm scoop tlmgr vscode winget）。
 [slot] 是该工具声明的命名清单，省略则用默认清单。
 -n 只打印将要执行的命令，不装不删。`,
-	"hash": `grit hash <md5|sha1|sha256|sha512> [file...]
+	"hash": `grit hash <md5|sha1|sha224|sha256|sha384|sha512> [file...]
 
 输出格式为 <hex> 两个空格 <name>，与 coreutils 的 md5sum / sha*sum 逐字节一致，
 三个平台三种 shell 同一格式。省略 file 时读标准输入。`,
@@ -813,7 +813,11 @@ func cmdList(args []string) error {
 		// 与补全共用一套平台过滤，避免两处规则漂移。
 		// keys 上下文只用 cfg，不读 custom.toml；显式传 nil 表达这一依赖，
 		// 避免伪造空配置掩盖将来的 plumbing 错误。
-		keys, err := complete.Candidates("keys", cfg, nil)
+		sh, err := resolveShell("")
+		if err != nil {
+			return err
+		}
+		keys, err := complete.CandidatesFor("keys", cfg, nil, sh.Name() == "pwsh")
 		if err != nil {
 			return err
 		}
@@ -924,7 +928,7 @@ func cmdFile(args []string) error {
 	dry := f.has("dry-run")
 	keys := f.Pos
 
-	if !isOpen && f.has("terminal") {
+	if action != filemgr.Edit && f.has("terminal") {
 		return fmt.Errorf("-t only applies to grit file edit")
 	}
 
@@ -1284,7 +1288,11 @@ func cmdComplete(args []string) error {
 		cu = ctx.cu
 	}
 
-	vals, err := complete.Candidates(context, cfg, cu, args[1:]...)
+	sh, err := resolveShell("")
+	if err != nil {
+		return err
+	}
+	vals, err := complete.CandidatesFor(context, cfg, cu, sh.Name() == "pwsh", args[1:]...)
 	if err != nil {
 		return err
 	}

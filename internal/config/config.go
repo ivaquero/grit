@@ -336,6 +336,12 @@ func (c *Config) validateOSFields() error {
 				a.Name, a.OS, known)
 		}
 	}
+	for _, ex := range c.Exports {
+		if ex.OS != "" && !knownOS[ex.OS] {
+			return fmt.Errorf("aliases.toml: export %q has unknown os %q (use one of %s, or omit it for all platforms)",
+				ex.Key, ex.OS, known)
+		}
+	}
 	for _, cv := range c.Converts {
 		if cv.OS != "" && !knownOS[cv.OS] {
 			return fmt.Errorf("convert.toml: convert %q has unknown os %q", cv.Name, cv.OS)

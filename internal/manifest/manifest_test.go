@@ -117,6 +117,21 @@ func TestManifestPathGuards(t *testing.T) {
 	}
 }
 
+// 符号链接同样能逃出备份根：字面路径在根内，真实落点却在根外。
+func TestManifestPathRejectsSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlinks are unavailable here: %v", err)
+	}
+	e := &Env{BackupRoot: root, Oxides: map[string]string{"bks": "link/evil.txt"}}
+	m := config.Manifest{Tool: "scoop", Stem: "scoop", File: "bks"}
+	if _, err := e.manifestPath(m, ""); err == nil ||
+		!strings.Contains(err.Error(), "outside the backup root") {
+		t.Fatalf("symlink escape must be rejected, got %v", err)
+	}
+}
+
 // 模板里的 {file} 可能带空格（OneDrive / "My Name" 之类的目录很常见），
 // 先切词再替换才能保证它始终是一个参数。
 func TestArgvForKeepsValuesWhole(t *testing.T) {

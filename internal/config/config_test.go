@@ -503,3 +503,20 @@ func TestAliasDuplicateAllowedOnlyAcrossDisjointOS(t *testing.T) {
 		t.Fatal("an unqualified duplicate must be rejected")
 	}
 }
+
+// export 和 alias 一样带 os 字段，写错时同样会静默不生成。
+func TestValidateRejectsUnknownOSOnExport(t *testing.T) {
+	fsys := fstest.MapFS{
+		"d/aliases.toml": &fstest.MapFile{Data: []byte(`
+[[export]]
+key = "EDITOR"
+value = "code"
+os = "macos"
+`)},
+		"d/registry.toml": &fstest.MapFile{Data: []byte("")},
+	}
+	if _, err := Load(fsys, "d"); err == nil ||
+		!strings.Contains(err.Error(), "unknown os") {
+		t.Fatalf("export with a bogus os must be rejected, got %v", err)
+	}
+}

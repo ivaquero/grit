@@ -158,7 +158,9 @@ func (e *Env) manifestPath(m config.Manifest, slot string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve backup root %q", e.BackupRoot)
 	}
-	if !ospath.Within(root, abs) {
+	// 只比字面路径挡不住符号链接：oxides 里写 link/evil.txt，link 指向根外，
+	// 字面仍在根内，写文件却落到外面。按真实路径判定。
+	if !ospath.Within(ospath.RealPath(root), ospath.RealPath(abs)) {
 		return "", fmt.Errorf("oxides %q resolves outside the backup root: %s", key, abs)
 	}
 	return abs, nil
@@ -341,7 +343,9 @@ func (e *Env) clean(m config.Manifest, v vars) error {
 	if err != nil {
 		return err
 	}
-	current, err := normalize(raw, config.Manifest{Format: m.Format})
+	// leaves 与 dump 同一套输出格式，filter/drop 也必须一起带上；
+	// 只传 Format 会把表头行当成包名，clean 从而卸掉不该动的东西。
+	current, err := normalize(raw, m)
 	if err != nil {
 		return err
 	}

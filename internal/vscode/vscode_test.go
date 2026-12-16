@@ -141,3 +141,30 @@ func TestCleanWithGlobMetaCharsInDataDir(t *testing.T) {
 		t.Fatal("cache under glob-meta path should be gone")
 	}
 }
+
+// 数据目录里的 Cache 若是指向外部的符号链接，字面上仍"在根内"，
+// 但 RemoveAll 会顺着链接删到根外。这是真实的文件丢失路径。
+func TestCleanRejectsSymlinkToOutside(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "keep.txt")
+	if err := os.WriteFile(victim, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "Cache")); err != nil {
+		t.Skipf("symlinks are unavailable here: %v", err)
+	}
+
+	entries, err := Clean(Options{DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Path == filepath.Join(dir, "Cache", "keep.txt") {
+			t.Fatalf("entry through an outside symlink was accepted: %+v", e)
+		}
+	}
+	if !exists(victim) {
+		t.Fatal("a file outside the data directory was deleted")
+	}
+}

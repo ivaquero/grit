@@ -113,8 +113,10 @@ func Clean(opt Options) ([]Entry, error) {
 			return out, fmt.Errorf("bad pattern %s: %w", t.glob, err)
 		}
 		for _, m := range matches {
-			// 符号链接可能指向目录外，删之前再判一次真实归属。
-			if !ospath.Within(dir, m) || filepath.Clean(m) == filepath.Clean(dir) {
+			// 字面路径在根内还不够：Cache 本身若是指向外部的符号链接，
+			// RemoveAll 会顺着它删到数据目录之外。按真实路径再判一次归属。
+			if !ospath.Within(ospath.RealPath(dir), ospath.RealPath(m)) ||
+				filepath.Clean(m) == filepath.Clean(dir) {
 				continue
 			}
 			e := Entry{Path: m, Desc: t.desc, Size: dirSize(m)}

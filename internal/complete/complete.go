@@ -8,12 +8,13 @@ package complete
 import (
 	"fmt"
 	"maps"
-	"runtime"
+	"os"
 	"slices"
 
 	"github.com/ivaquero/grit/internal/config"
 	"github.com/ivaquero/grit/internal/custom"
 	"github.com/ivaquero/grit/internal/juliamgr"
+	"github.com/ivaquero/grit/internal/shell"
 )
 
 var subcommands = []string{
@@ -59,11 +60,19 @@ func NeedsCustom(ctx string) bool {
 	}
 }
 
-// Candidates 返回某个上下文下的候选值。
+// Candidates 按目标 shell（GRIT_SHELL，缺省 bash）取候选值。
+// 调用方若已从 resolveContext 拿到 isWin，应直接用 CandidatesFor，
+// 免得两处对同一个 shell 给出不同答案。
+func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...string) ([]string, error) {
+	sh, err := shell.Get(os.Getenv("GRIT_SHELL"))
+	return CandidatesFor(ctx, cfg, cu, err == nil && sh.Name() == "pwsh", extra...)
+}
+
+// CandidatesFor 返回某个上下文下的候选值，目标 shell 的路径风格由 isWin 显式给出。
 // extra 用于需要额外参数的上下文：state-actions 取插件名。
 // cfg / cu 允许为 nil：NeedsConfig / NeedsCustom 的承诺在这里统一兑现，
 // 空表退化成空候选而不是 panic，调用方不需要逐 case 判空。
-func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...string) ([]string, error) {
+func CandidatesFor(ctx string, cfg *config.Config, cu *custom.Config, isWin bool, extra ...string) ([]string, error) {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
@@ -91,7 +100,7 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 		return out, nil
 
 	case "keys":
-		return elementKeys(cfg), nil
+		return elementKeys(cfg, isWin), nil
 
 	case "plugins":
 		return slices.Sorted(slices.Values(cfg.Order)), nil
@@ -148,7 +157,7 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 		return slices.Compact(out), nil
 
 	case "julia-envs":
-		return juliamgr.ShortcutNames(cu, runtime.GOOS == "windows"), nil
+		return juliamgr.ShortcutNames(cu, isWin), nil
 	}
 	return nil, fmt.Errorf("unknown completion context %q", ctx)
 }
@@ -157,10 +166,10 @@ func Candidates(ctx string, cfg *config.Config, cu *custom.Config, extra ...stri
 // 判定走 Element.Path，registry 里的 {conf} / ${VAR} 记号在这里只判「有没有声明」，
 // 环境变量缺失导致展开失败的项仍会出现在候选里——补全多一个候选，
 // 比因为一次 env 读取失败而让常用键凭空消失更可用。
-func elementKeys(cfg *config.Config) []string {
+func elementKeys(cfg *config.Config, isWin bool) []string {
 	out := make([]string, 0, len(cfg.Elements))
 	for _, e := range cfg.Elements {
-		if e.Path(runtime.GOOS == "windows") == "" {
+		if e.Path(isWin) == "" {
 			continue
 		}
 		out = append(out, e.Key)

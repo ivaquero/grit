@@ -128,8 +128,6 @@ function script:_gritResults([string]$Word, $Candidates) {
     }
 }
 
-# 简单注册：命令名 → 固定 context。$Context 由 GetNewClosure 绑进脚本块，
-# 三个别名组不再复制同一段过滤代码。
 function script:_gritRegister([string[]]$Commands, [string]$Context) {
     Register-ArgumentCompleter -CommandName $Commands -ScriptBlock {
         param($wordToComplete)

@@ -45,7 +45,8 @@ func TestCandidatesElementKeysFilterByPlatform(t *testing.T) {
 		{Key: "unixonly", Unix: "/b"},
 		{Key: "winonly", Win: "C:/c"},
 	}}
-	got, err := Candidates("keys", cfg, &custom.Config{})
+	// 这里测的是列过滤本身，显式传入宿主风格；目标 shell 的覆盖见下一个测试。
+	got, err := CandidatesFor("keys", cfg, &custom.Config{}, runtime.GOOS == "windows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +116,23 @@ func TestCandidatesJuliaEnvs(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "b" || got[1] != "t" {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// 补全必须跟随目标 shell，而不是宿主系统：Windows 上用 Git Bash 时，
+// jlis 实际读 [env.julia]，补全却提示 [env.julia_win] 的名字就会误导。
+func TestCandidatesFollowTargetShell(t *testing.T) {
+	t.Setenv("GRIT_SHELL", "bash")
+	cu := &custom.Config{Env: custom.Env{
+		Julia:    map[string]string{"unixenv": "/tmp/u"},
+		JuliaWin: map[string]string{"winenv": "C:/w"},
+	}}
+	got, err := Candidates("julia-envs", &config.Config{}, cu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, "unixenv") || slices.Contains(got, "winenv") {
+		t.Fatalf("target shell is bash, but candidates are %v", got)
 	}
 }
 
