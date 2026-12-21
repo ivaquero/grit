@@ -118,17 +118,6 @@ cmd = "bw export {0}"
 # 启动期环境变量：只补默认值，用户自己设过的一律不动。
 # edf / tedf 依赖这两项决定用哪个编辑器。
 
-[[export]]
-key = "EDITOR"
-value = "code"
-
-[[export]]
-key = "EDITOR_T"
-value = "vi"
-
-# 目录与查看的小工具。oxidizer 的 own（sudo chown -R $(whoami)）与
-# zz（cd -）只有 POSIX 形态，一份模板表达不了两种语法，因此没有对应项。
-
 [[alias]]
 name = ".."
 cmd = "cd .."
@@ -202,12 +191,12 @@ cmd = "grit bench"
 # 需要用户目录时用 .NET API 现取。
 [[alias]]
 name = "open"
-cmd = 'explorer'
+cmd = "explorer"
 os = "windows"
 
 [[alias]]
 name = "hide"
-cmd = 'attrib +h'
+cmd = "attrib +h"
 os = "windows"
 
 [[alias]]
@@ -256,3 +245,14 @@ os = "darwin"
 # 有意不做，理由见 PARITY-AUDIT.md 9.9：
 #   zz（cd -）——PowerShell 没有 `cd -`，一份声明在两种 shell 下不同义；
 #   esa——等价做法见 cli_espanso.toml 的注释，避免在临时目录里猜文件位置。
+
+[[export]]
+key = "EDITOR"
+value = "code"
+
+[[export]]
+key = "EDITOR_T"
+value = "vi"
+
+# 目录与查看的小工具。oxidizer 的 own（sudo chown -R $(whoami)）与
+# zz（cd -）只有 POSIX 形态，一份模板表达不了两种语法，因此没有对应项。
